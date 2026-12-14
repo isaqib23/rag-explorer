@@ -1,66 +1,70 @@
 # RAG Explorer
 
-Follow a question from source text to a cited answer. Inspect the chunk boundaries, compare three retrieval methods, and see exactly how each embedding coordinate contributes to a cosine score.
+Ask a question, see which passages influenced the answer, then change one setting and measure the difference. The starter workspace has five guides and eight labeled questions. You can explore it without an API key.
 
-![RAG Explorer playground showing a question, five pipeline stages, the vector map, ranked passages and a cited answer](docs/playground-1440.png)
+![Playground with a cited answer, five processing stages, a vector map and the five closest passages](docs/playground-1440.png)
 
-## Run locally
+## Start locally
 
-With Docker Compose, the starter collection works without credentials. For semantic search, start [Ollama](https://ollama.com/download) on the host and pull [all-minilm](https://ollama.com/library/all-minilm) before starting the app.
+You'll need Docker Compose. For local AI features, start [Ollama](https://ollama.com/download) on the host and download the models you want.
 
 ```sh
 ollama pull all-minilm
+ollama pull embeddinggemma
+ollama pull qwen2.5:1.5b
+```
+
+The first model embeds documents. The second lets you compare models and rerank results. Qwen handles local answers, question drafts, rewriting, follow-up decisions and claim checks. Without Ollama, a new starter workspace falls back to TF-IDF and you can still use quoted answers.
+
+For a fresh checkout, copy [.env.example](.env.example) to `.env` and set a private `POSTGRES_PASSWORD` before the first launch. Keep that password with the database volume. Compose uses a development default when it is blank.
+
+```sh
 docker compose up --build -d --wait
 ```
 
-Open [RAG Explorer](http://127.0.0.1:8791) or [the interactive API](http://127.0.0.1:8791/docs). On Kiri, use `docker --context kiri compose up --build -d --wait`. Compose reaches host Ollama at `host.docker.internal:11434`. Override `DOCKER_OLLAMA_URL` for another setup or `RAG_PORT` to change the browser port.
+On Kiri, use `docker --context kiri compose up --build -d --wait`. Open [RAG Explorer](http://127.0.0.1:8792). Change `RAG_PORT` to use another port. Compose reaches Ollama at `host.docker.internal:11434`. Set `DOCKER_OLLAMA_URL` if your Docker host uses a different address.
 
-If Ollama is unavailable at startup, the **Embedding** step shows **TF-IDF**, a local lexical baseline. To use it explicitly, run `EMBED_MODEL=local-tfidf docker compose up --build -d`. Once Ollama is available, select a model in **Pipeline settings** to rebuild the index. You can also try [EmbeddingGemma](https://ollama.com/library/embeddinggemma) with `ollama pull embeddinggemma`.
+**Keep your work.** Use the account icon to create a local account before clearing cookies or switching browsers. Registration keeps your guest workspaces. Guest access depends on a 30-day browser cookie. Use the workspace menu labeled **Getting started** to create a separate collection for your files.
 
-**Storage** — The single FastAPI process holds one shared collection in RAM. Restarting it restores the five sample documents. All tabs see the same index. A rebuild clears run history in the current tab and invalidates stale index revisions in other tabs. Keep the service on loopback and use trusted files.
+## Five minutes in the Playground
 
-## Try a five-minute experiment
+1. Run **How does RAG reduce hallucinations?** Click the numbered citation to read its passage. Hover, tap or keyboard-focus a **?** for help.
+2. Open **Explain this answer** for the question, context, ranking decisions, stage timings and answer usage. With a generated answer you can ask the local model to check each claim against its own citations.
+3. Click **Retrieval** to compare cosine, BM25 and hybrid rankings. Open a result to inspect its word range and see how individual vector coordinates contribute to cosine similarity.
+4. In **Vector space**, switch from source groups to PCA in two or three dimensions. Rotate the 3D view or try the similarity heatmap. The map is a projection. Ranking uses the full vectors.
+5. Try **Pipeline settings → Filters & advanced search**. Restrict the sources, add a minimum cosine score or try a different search path. Watch what changes in the trace. A high cutoff can leave the model without evidence.
+6. In **Evaluation**, run the starter questions. Compare three embedding models or find a chunk size and overlap. Select a result, check individual misses, then apply its settings to the Playground.
 
-1. Start with **How does RAG reduce hallucinations?** Hover over the ranked passages and watch the matching points light up.
-2. Click **Retrieval** to compare cosine, BM25 and hybrid rankings for the same query. Open a chunk to see its text, source, word range, query vector, passage vector and coordinate products.
-3. Change **By source** to **PCA 2D**. The first view groups points by file and arranges retrieved passages around the question in rank order. PCA projects the vectors into a shared plane. Both views are illustrative. Ranking always uses full-dimensional vectors or lexical scores.
-4. Open **Generation** to inspect the context, the Groq prompt when enabled, and stage timings. Export the trace to JSON. Click an answer citation to reopen the supporting chunk.
-5. In **Evaluation**, run the sample questions, switch methods and run again. Compare the last two results and expand a question to find missing evidence.
-6. Change the chunking strategy to **Sliding window**, set size to 48 words and overlap to 8, then repeat. In **Knowledge base**, open a later chunk to see its shared words highlighted.
+![Evaluation with six chunking trials, the prior run and question-level metrics](docs/evaluation.png)
 
-## Bring your own data
+## Bring your own sources
 
-Use **Knowledge base** to drop multiple files. Selecting **Replace collection** removes the starter material after the entire new batch parses and indexes successfully.
+Drop files together in **Knowledge base**. You can add a tag to an import. Use **Replace collection** to replace the current documents after a successful build. An invalid batch leaves the previous index in place. The importer detects duplicate content even when a file has a new name. It reuses embeddings for unchanged model inputs and recalculates TF-IDF when the corpus changes.
 
-| Input | Section boundaries |
+| Input | What gets indexed |
 | --- | --- |
-| PDF | PyPDF2 extracts selectable text. Pages without a text layer use local Poppler and Tesseract OCR. Look for the OCR label in the chunk inspector. |
-| UTF-8 TXT or Markdown | Blank lines separate paragraphs. |
-| CSV | A row with its column names. |
-| JSON or JSONL | Each array item, single document or JSON line. |
-| SQLite snapshot (.db, .sqlite, .sqlite3) | Each regular table row, excluding binary columns. Upload a self-contained snapshot with changes checkpointed. |
+| PDF | PyPDF2 reads selectable text. Poppler and Tesseract handle pages without a text layer. Open a page citation to inspect the highlighted text. |
+| Word, Excel, PowerPoint | Text from DOCX, XLSX and PPTX files |
+| UTF-8 TXT or Markdown | Paragraphs separated by blank lines |
+| CSV, JSON or JSONL | Rows with column names, JSON items or individual lines |
+| SQLite snapshot | Regular table rows from a checkpointed DB, SQLITE or SQLITE3 file, excluding binary columns |
+| Public HTTPS page | Static HTML from up to five pages on one host, subject to crawling rules |
 
-The default splitter keeps these boundaries and applies overlapping windows inside long sections. Document-wide mode concatenates sections first. Chunk size uses whitespace-delimited words. The stride is size minus overlap. When a passage exceeds the model token limit, the encoder splits it into smaller pieces, averages their vectors by character count and normalizes the result. This keeps the entire passage and its citation intact.
+The image includes English and Arabic OCR. Native development needs Poppler utilities and Tesseract language data for scans. Set `OCR_LANG=eng+ara` to use both languages natively. Check scan accuracy against the original. An Apple metadata file renamed to PDF has no pages to read.
 
-The Compose image includes English and Arabic OCR. For native development, install Poppler (pdftoppm) and Tesseract with the required language data. Set OCR_LANG to select languages, for example `eng+ara`. Native OCR defaults to English. Verify scanned text against the page before relying on it. A renamed Apple metadata file has no PDF pages and requires a fresh export of the original.
+Limits include 10 MiB per file, 40 files, 2 million extracted characters, 3,000 chunks and 8,000 characters per chunk. The UI counts from 1. JSON IDs and offsets start at 0 with exclusive end offsets.
 
-Limits are 10 MiB per file, 40 files, 2 million extracted characters, 3,000 chunks and 8,000 characters per chunk. No live database credentials or arbitrary SQL are needed. The UI numbers chunks from 1. JSON IDs and offsets start at 0, with exclusive end offsets.
+## How retrieval works
 
-## Enable Groq
+- **Chunking** uses words. Keep source sections intact, slide a window across the document, or favor sentence boundaries where neighboring embeddings change direction. Size minus overlap gives the fixed-window stride. Contextual embeddings add the source, location and preceding words. Long embedding inputs are split, combined by character-weighted averaging and normalized.
+- **Cosine** uses an exact NumPy matrix-vector product after normalization. **BM25** uses term frequency, document frequency and length normalization. **Hybrid** adds 1 / (60 + rank) for each positive signal, with equal ranks for ties.
+- **Filters** apply document, tag, date and minimum cosine constraints. The minimum is a similarity cutoff. It does not measure the probability of a correct answer. A local model can rewrite the search query before ranking.
+- **Graph search** follows links between passages sharing distinctive words. **Multi-hop** searches again using bridge terms. **Local agent** lets Ollama choose whether to issue one follow-up query. **Corrective search** falls back to hybrid scoring for weak results.
+- **Reranking** blends the original signal with a second embedding model's score on a shortlist. **Include surrounding text** expands a result by up to 60 words on either side before answering.
 
-The default answer quotes the highest-ranked passage verbatim. To generate an answer across multiple passages, copy `.env.example` to `.env`, set `GROQ_API_KEY` on the server and recreate the service with `docker compose up -d`. Choose **Groq** in the answer mode selector. The default is [openai/gpt-oss-20b on Groq](https://console.groq.com/docs/model/openai/gpt-oss-20b). Override `GROQ_MODEL` for another compatible chat model.
+## Evaluate an experiment
 
-Groq receives the question and selected text when you run a Groq query. Groq evaluation also submits answers and evidence for a separate claim check, up to two calls per case. Keep keys out of frontend code. Downloaded traces contain source text. Local extraction works without Groq.
-
-## What the scores mean
-
-- **Cosine** uses an exact NumPy matrix-vector product after L2 normalization. The default Ollama model returned 384 coordinates in the sample run. TF-IDF uses 2,048 hashed features.
-- **BM25** weights exact terms using document frequency and length normalization, with k₁ = 1.5 and b = 0.75.
-- **Hybrid** uses reciprocal rank fusion. Each positive signal contributes 1 / (60 + rank). Ties share a rank. All methods retain only positive matches and break final ties in collection order.
-
-### Golden questions
-
-The JSON editor accepts up to 50 cases. Supply one or more exact evidence phrases per question. Matching ignores case. Every chunk containing any labeled phrase is considered relevant. The evaluator reports missing labels before making model calls.
+Write up to 50 questions, import JSON, or ask the local model to draft examples. Review each draft against its original passage. Each evidence phrase must appear in at least one chunk. Matching ignores case. Any chunk containing a labeled phrase counts as relevant.
 
 ```json
 [
@@ -71,40 +75,39 @@ The JSON editor accepts up to 50 cases. Supply one or more exact evidence phrase
 ]
 ```
 
-| Metric | Per-question calculation |
+| Metric | Per question |
 | --- | --- |
-| Hit rate @ K | 1 if any relevant result appears in the first K slots, otherwise 0 |
+| Hit rate @ K | 1 if any relevant passage appears in the first K results, otherwise 0 |
 | MRR @ K | Reciprocal of the first relevant position, or 0 on a miss |
-| Precision @ K | Number of relevant results divided by K, including empty slots |
-| Recall @ K | Number of relevant results divided by the number of labeled chunks |
-| Faithfulness | Fraction of factual claims judged supported by Groq. In extractive mode the check only verifies an exact quote. |
+| Precision @ K | Relevant results divided by K, counting empty slots |
+| Recall @ K | Relevant results divided by all labeled chunks |
+| Faithfulness | Share of factual claims judged supported by retrieved passages. Extractive mode checks a verbatim quote. |
 
-Scores are averaged across questions. Faithfulness excludes cases without an answer or judgeable claims. A verbatim quote can be irrelevant or factually wrong. The local quote check is a sanity check, and a model judgment is an estimate.
+Scores average across questions. Faithfulness excludes answers without judgeable claims. A quote can be irrelevant and model judgments can be wrong. Verify important claims against the original. Changing chunk boundaries can change the number of labeled chunks.
 
-### Reproduce the starter benchmark
+Trials run on temporary indexes. The star marks the highest mean of MRR, precision and recall among the tested settings. Check speed, estimated cost and individual answers before applying a recommendation. The prior row uses the first trial of the previous run with identical documents and labels. A drop in a question's reciprocal rank triggers a regression flag.
 
-The following run used the eight [sample questions](backend/evaluation.py), [five Markdown guides](backend/sample), all-minilm, 64-word sections with 12-word overlap and K = 5. It indexed 120 chunks.
+Saved experiments keep questions, settings, results and a document fingerprint. You can reload a run or export it. Old document versions are not archived. When the fingerprint changes, the UI warns you before you compare results.
 
-| Retrieval | Hit rate | MRR | Precision | Recall |
-| --- | ---: | ---: | ---: | ---: |
-| Cosine | 100% | 1.000 | 27.5% | 89.6% |
-| BM25 | 100% | 0.754 | 30.0% | 93.8% |
-| Hybrid | 100% | 0.875 | 30.0% | 93.8% |
+## Answer modes and privacy
 
-Cosine placed labeled evidence first for every question. BM25 and hybrid recovered more of the labeled evidence across the top five. The dataset is small and intentionally tied to this collection. Changing chunk boundaries can merge matching passages and change the recall denominator. Test with representative questions and manually reviewed evidence before drawing conclusions.
+**Extractive** quotes the top passage. **Local model** uses Ollama. Both work offline with local files and downloaded models. Public web imports require network access.
 
-With [uv](https://docs.astral.sh/uv/) and Ollama running locally, compare settings without touching the browser's index or calling Groq.
+To enable **Groq**, set `GROQ_API_KEY` in the server's `.env`, recreate the app with `docker compose up -d --wait` and select Groq in the UI. Groq receives the question and selected text. Evaluation can send the generated answer and evidence for a second judgment. For another model, update `GROQ_MODEL`, `INPUT_PER_MILLION` and `OUTPUT_PER_MILLION` together. Check the [provider's model listings](https://console.groq.com/docs/models) for rates. Cost estimates use reported answer and review tokens. They exclude indexing, local retrieval steps and hardware costs.
 
-```sh
-uv sync --frozen
-uv run python -m scripts.benchmark
-uv run python -m scripts.benchmark --strategy window --size 48 --overlap 8
-uv run python -m scripts.benchmark --model local-tfidf --k 3
-```
+Optional masking replaces likely phone numbers and email addresses in the answer prompt. The app also removes lines matching common embedded instructions. Both checks can miss things. Original text remains in the local index, documents and exported traces. Review sensitive sources before sharing exports or enabling remote generation.
+
+## Storage and operations
+
+Compose runs one FastAPI process on loopback. PostgreSQL with pgvector stores workspaces, parsed content, original PDFs, vectors and experiments on the `rag-data` volume. Keep that volume when stopping the app. The service caches up to eight indexes and scores them in memory so you can inspect every coordinate. Native development uses `.local/explorer.sqlite` unless you set `DATABASE_URL`.
+
+Background imports and experiments share two workers, with one active job per workspace. An interrupted job may need to be submitted again. Published revisions survive restart. The server checks workspace ownership and revision before publishing changes. For a fresh copy of a collection held by an older in-memory release, import the original files into a new workspace before stopping the older service.
+
+Use this as a local learning environment with trusted inputs. Local accounts use Argon2 and HTTP-only session cookies. The app includes request limits, structured request timing logs and a [health check](http://127.0.0.1:8792/health). Keep the service private. The job queue, rate counters and cache are local to one process.
 
 ## Development
 
-Use Python 3.13, Node 24 and pnpm 10. The Vite server proxies API requests to port 8010.
+Use Python 3.13, [uv](https://docs.astral.sh/uv/), Node 24 and pnpm 10. Vite proxies API requests to port 8010.
 
 ```sh
 uv sync --frozen
@@ -112,26 +115,35 @@ pnpm install --frozen-lockfile
 uv run uvicorn backend.main:app --port 8010 --reload
 ```
 
-In another terminal run `pnpm dev`. For the production bundle and tests, run the following from the project root.
+Run `pnpm dev` in a second terminal. To build and test with Google Chrome installed, run these commands from the project root.
 
 ```sh
 uv run ruff check backend tests scripts
 uv run pytest -q
 pnpm build
-pnpm exec playwright install chromium
-pnpm test:e2e
+CHROME_CHANNEL=chrome pnpm test:e2e
 ```
 
-The browser suite starts an isolated API on port 18791, serves the built UI and uses offline embeddings. To use an existing Chrome installation, skip the Chromium download and run `CHROME_CHANNEL=chrome pnpm test:e2e`.
+The browser suite serves the built UI on port 18791 with an isolated database and offline embeddings. For bundled Chromium, use `pnpm exec playwright install chromium` and `pnpm test:e2e`.
+
+### Reproduce a retrieval benchmark
+
+The benchmark builds an independent index of the [sample documents](backend/sample) and runs the [eight starter cases](backend/evaluation.py). It compares cosine, BM25 and hybrid ranking without submitting questions to Groq.
+
+```sh
+uv run python -m scripts.benchmark
+uv run python -m scripts.benchmark --strategy semantic --size 48 --overlap 8
+uv run python -m scripts.benchmark --model local-tfidf --k 3
+```
+
+On the starter set with all-minilm, 64-word sections, 12-word overlap and five results per question, cosine ranked labeled evidence first on all eight questions. It retrieved 89.6% of the labeled chunks on average. With 64-word document-wide windows it retrieved 100%, but mean reciprocal rank dropped to 0.875. Repeat with your own reviewed questions before choosing a configuration.
 
 ## Code guide
 
-| Module | Responsibility |
+| Area | Where to start |
 | --- | --- |
-| [ingest.py](backend/ingest.py) | File parsing, section metadata and word windows |
-| [index.py](backend/index.py) | Batched Ollama calls, lexical baseline, projection and ranking |
-| [generation.py](backend/generation.py) | Answer context, Groq integration and claim checks |
-| [evaluation.py](backend/evaluation.py) | Golden examples, relevance matching and metrics |
-| [main.py](backend/main.py) | FastAPI endpoints, atomic index replacement and the production UI |
-| [Map.tsx](src/Map.tsx) | Interactive source and PCA views |
-| [Tools.tsx](src/Tools.tsx) | Retrieval comparison, vector inspector, ingestion, history and evaluation |
+| File and web imports | [ingest.py](backend/ingest.py), [pdf.py](backend/pdf.py), [webpages.py](backend/webpages.py) |
+| Persistence and jobs | [storage.py](backend/storage.py), [jobs.py](backend/jobs.py), [main.py](backend/main.py) |
+| Embeddings and search | [index.py](backend/index.py), [retrieval.py](backend/retrieval.py) |
+| Answers and experiments | [generation.py](backend/generation.py), [evaluation.py](backend/evaluation.py), [lab.py](backend/lab.py) |
+| Interactive views | [main.tsx](src/main.tsx), [Guide.tsx](src/Guide.tsx), [Map.tsx](src/Map.tsx), [Tools.tsx](src/Tools.tsx), [Lab.tsx](src/Lab.tsx) |
