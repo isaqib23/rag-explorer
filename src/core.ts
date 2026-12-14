@@ -3,6 +3,7 @@ export type Config = {
   overlap: number;
   model: string;
   strategy: string;
+  contextual: boolean;
 };
 export type Chunk = {
   id: number;
@@ -18,6 +19,14 @@ export type Index = {
   config: Config;
   chunks: Chunk[];
   sources: string[];
+  workspace: string;
+  spaces: { id: string; name: string }[];
+  storage: string;
+  signature: string;
+  user: string | null;
+  chat: string;
+  reused: number;
+  metadata: { name: string; tag: string; added: string; pdf: boolean }[];
   dimensions: number;
   xy: number[][];
   golden: Gold[];
@@ -33,6 +42,16 @@ export type Options = {
   k: number;
   method: keyof typeof methods;
   groq: boolean;
+  local: boolean;
+  path: string;
+  rewrite: boolean;
+  parent: boolean;
+  minimum: number;
+  tag: string;
+  source: string;
+  since: string;
+  rerank: boolean;
+  mask: boolean;
 };
 export type Run = {
   hits: number[];
@@ -42,6 +61,17 @@ export type Run = {
   hybrid: number[];
   rankings: Record<Options["method"], number[]>;
   answer: string;
+  score_kind: string;
+  generator: string;
+  notes: string[];
+  steps: string[];
+  eligible: number;
+  rewritten: string;
+  timings: Record<string, number>;
+  cost: number;
+  usage: { input: number; output: number };
+  checks: { status: string; claim: string; overlap: number }[];
+  edges: { source: number; target: number; term: string }[];
   vector: number[];
   xy: number[];
   request: Options & { question: string };
@@ -80,11 +110,34 @@ export const modelName = (name: string) =>
   name === "local-tfidf" ? "TF-IDF" : name;
 export const time = (ms: number) =>
   ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms.toFixed(1) + " ms";
+export const defaults: Options = {
+  k: 5,
+  method: "cosine",
+  groq: false,
+  local: false,
+  path: "direct",
+  rewrite: false,
+  parent: false,
+  minimum: 0,
+  tag: "",
+  source: "",
+  since: "",
+  rerank: false,
+  mask: true,
+};
+export function workspace(id?: string) {
+  if (id !== undefined) sessionStorage.setItem("workspace", id);
+  return sessionStorage.getItem("workspace") || "";
+}
+export function headers() {
+  return { "X-Workspace": workspace() };
+}
 export async function api<T>(
   path: string,
   revision?: string,
   method = "GET",
   data?: unknown,
+  background = false,
 ): Promise<T> {
   const url = new URL("/api/" + path, location.origin);
   if (revision) url.searchParams.set("revision", revision);
@@ -92,7 +145,11 @@ export async function api<T>(
   const res = await fetch(url, {
     method,
     body: form ? data : JSON.stringify(data),
-    headers: form || !data ? {} : { "Content-Type": "application/json" },
+    headers: {
+      ...headers(),
+      ...(background ? { Prefer: "respond-async" } : {}),
+      ...(form || !data ? {} : { "Content-Type": "application/json" }),
+    },
   });
   const result = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -114,4 +171,32 @@ export function download(name: string, data: unknown) {
   a.download = name + ".json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export async function submit(
+  path: string,
+  revision: string,
+  method: string,
+  data: unknown,
+  progress: (label: string) => void,
+) {
+  const { job } = await api<{ job: string }>(
+    path,
+    revision,
+    method,
+    data,
+    true,
+  );
+  while (true) {
+    const state = await api<{
+      state: string;
+      label: string;
+      percent: number;
+      result: { revision?: string; experiment?: string };
+    }>("jobs/" + job);
+    if (state.state === "failed") throw new Error(state.label);
+    if (state.state === "done") return state.result;
+    progress(state.label + " · " + state.percent + "%");
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  }
 }

@@ -122,6 +122,7 @@ def retrieve(idx, question, search):
         fused += (signal > 0) / (60 + ranks)
     signals = {"cosine": cos, "bm25": bm_valid, "hybrid": fused}
     rankings = {key: order(s, search.k) for key, s in signals.items()}
+    score_kind = search.method
     scores = signals[search.method]
     base = rankings[search.method]
     seeds = base[:3]
@@ -130,6 +131,7 @@ def retrieve(idx, question, search):
     mode = search.path
     follow = ""
     if mode == "graph" and seeds:
+        score_kind = "Graph blend"
         strength, edges = graph(idx, seeds, np.flatnonzero(mask).tolist())
         scores = 0.65 * unit(scores) + 0.35 * unit(strength)
         note(
@@ -162,15 +164,18 @@ def retrieve(idx, question, search):
             or similarity[seeds[0]] < max(0.35, search.minimum)
             or not bm[seeds[0]]
         ):
+            score_kind = "hybrid"
             scores = fused
             note("Weak or unmatched first result. Retried with hybrid ranking.")
         else:
             note("The first result passed the cosine and keyword checks.")
     if follow:
+        score_kind = "Two searches"
         extra = np.where(mask, idx.matrix @ idx.encode([follow])[0], 0)
         scores = 0.6 * unit(scores) + 0.4 * unit(extra)
         note("Second search: " + follow)
     if search.rerank and np.any(scores > 0):
+        score_kind = "Reranked"
         candidates = order(scores, max(12, search.k * 2))
         # A second local encoder scores the shortlist without contextual prefixes.
         from .index import embed, normalize
@@ -194,6 +199,7 @@ def retrieve(idx, question, search):
     return dict(
         hits=hits,
         scores=scores.tolist(),
+        score_kind=score_kind,
         rankings=rankings,
         cosine=similarity.tolist(),
         bm25=bm.tolist(),

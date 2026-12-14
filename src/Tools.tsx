@@ -1,11 +1,10 @@
-import { useEffect, useState, type ReactNode, useRef } from "react";
+import { useId, useEffect, useState, type ReactNode, useRef } from "react";
 import {
-  ArrowRight,
+  Globe,
   Check,
   ChevronRight,
   Download,
   FileText,
-  Play,
   Trash2,
   UploadCloud,
   X,
@@ -22,10 +21,9 @@ import {
   type Config,
   type Options,
   type Run,
-  type Metric,
-  type Report,
 } from "./core";
 
+import { Hint, Advanced, PDFPage } from "./Guide";
 export function Modal({
   title,
   children,
@@ -69,12 +67,17 @@ export function OptionsForm({
   set: (o: Options) => void;
   idx: Index;
 }) {
+  const uid = useId();
   return (
     <>
       <div className="form-grid">
-        <label>
-          Retrieval method
+        <div className="field">
+          <div>
+            <label htmlFor={uid + "Retrievalmethod"}>Retrieval method</label>{" "}
+            <Hint text="Cosine finds similar meanings. BM25 looks for exact terms. Hybrid combines both." />
+          </div>
           <select
+            id={uid + "Retrievalmethod"}
             value={opts.method}
             onChange={(e) =>
               set({ ...opts, method: e.target.value as Options["method"] })
@@ -86,10 +89,14 @@ export function OptionsForm({
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          Top K
+        </div>
+        <div className="field">
+          <div>
+            <label htmlFor={uid + "TopK"}>Top K</label>{" "}
+            <Hint text="How many passages to show the answer model. Start with five and adjust after inspecting the results." />
+          </div>
           <select
+            id={uid + "TopK"}
             value={opts.k}
             onChange={(e) => set({ ...opts, k: +e.target.value })}
           >
@@ -97,28 +104,43 @@ export function OptionsForm({
               <option key={i + 1}>{i + 1}</option>
             ))}
           </select>
-        </label>
+        </div>
       </div>
-      <label>
-        Answer mode
+      <div className="field">
+        <div>
+          <label htmlFor={uid + "Answermode"}>Answer mode</label>{" "}
+          <Hint text="Quote a passage, generate an answer on your computer, or send selected text to Groq." />
+        </div>
         <select
-          value={opts.groq ? "groq" : "extract"}
-          onChange={(e) => set({ ...opts, groq: e.target.value === "groq" })}
+          id={uid + "Answermode"}
+          value={opts.groq ? "groq" : opts.local ? "local" : "extract"}
+          onChange={(e) =>
+            set({
+              ...opts,
+              groq: e.target.value === "groq",
+              local: e.target.value === "local",
+            })
+          }
         >
           <option value="extract">Extractive · local</option>
+          <option value="local">Ollama · {idx.chat}</option>
           <option disabled={!idx.groq} value="groq">
             Groq · {idx.groq ?? "API key required"}
           </option>
         </select>
-      </label>
+      </div>
       <small>
         {opts.groq
           ? "Questions and retrieved passages will be sent to Groq."
-          : "Quotes the highest-ranked passage. " +
-            (idx.groq
-              ? ""
-              : "To enable Groq, set GROQ_API_KEY in .env and restart the API.")}
+          : opts.local
+            ? "Write a cited answer on this machine. Requires ollama pull " +
+              idx.chat
+            : "Quotes the highest-ranked passage. " +
+              (idx.groq
+                ? ""
+                : "To enable Groq, set GROQ_API_KEY in .env and restart the API.")}
       </small>
+      <Advanced idx={idx} opts={opts} set={set} />
     </>
   );
 }
@@ -134,6 +156,7 @@ export function Settings({
   apply: (config: Config, opts: Options) => void;
   busy: boolean;
 }) {
+  const uid = useId();
   const [c, config] = useState(idx.config);
   const [o, set] = useState(opts);
   return (
@@ -144,20 +167,29 @@ export function Settings({
         apply(c, o);
       }}
     >
-      <label>
-        Chunking strategy
+      <div className="field">
+        <div>
+          <label htmlFor={uid + "Chunkingstrategy"}>Chunking strategy</label>{" "}
+          <Hint text="Control where the app cuts a document into searchable passages. Preserve sections to keep page references." />
+        </div>
         <select
+          id={uid + "Chunkingstrategy"}
           value={c.strategy}
           onChange={(e) => config({ ...c, strategy: e.target.value })}
         >
           <option value="sections">Preserve sections, pages and rows</option>
+          <option value="semantic">Semantic · split near topic changes</option>
           <option value="window">Sliding window across each document</option>
         </select>
-      </label>
+      </div>
       <div className="form-grid">
-        <label>
-          Chunk size (words)
+        <div className="field">
+          <div>
+            <label htmlFor={uid + "Chunksizewords"}>Chunk size (words)</label>{" "}
+            <Hint text="Short passages find specific details. Longer passages can provide more surrounding context." />
+          </div>
           <input
+            id={uid + "Chunksizewords"}
             type="number"
             min="8"
             max="256"
@@ -165,10 +197,14 @@ export function Settings({
             value={c.size || ""}
             onChange={(e) => config({ ...c, size: +e.target.value })}
           />
-        </label>
-        <label>
-          Overlap (words)
+        </div>
+        <div className="field">
+          <div>
+            <label htmlFor={uid + "Overlapwords"}>Overlap (words)</label>{" "}
+            <Hint text="Repeat this many words at the next boundary so a fact is less likely to be split in two." />
+          </div>
           <input
+            id={uid + "Overlapwords"}
             type="number"
             min="0"
             max={c.size - 1}
@@ -176,16 +212,22 @@ export function Settings({
             value={c.overlap}
             onChange={(e) => config({ ...c, overlap: +e.target.value })}
           />
-        </label>
+        </div>
       </div>
       <small>
         {c.strategy === "sections"
           ? "Short sections stay intact. Overlap only applies within long sections."
-          : "Each full window advances " + (c.size - c.overlap) + " words."}
+          : c.strategy === "semantic"
+            ? "Prefer sentence boundaries with the biggest change in meaning near your size limit."
+            : "Each full window advances " + (c.size - c.overlap) + " words."}
       </small>
-      <label>
-        Embedding model
+      <div className="field">
+        <div>
+          <label htmlFor={uid + "Embeddingmodel"}>Embedding model</label>{" "}
+          <Hint text="Turns passages into lists of numbers so their meanings can be compared. Changing the model rebuilds the index." />
+        </div>
         <select
+          id={uid + "Embeddingmodel"}
           value={c.model}
           onChange={(e) => config({ ...c, model: e.target.value })}
         >
@@ -193,12 +235,23 @@ export function Settings({
           <option value="embeddinggemma">embeddinggemma · Ollama</option>
           <option value="local-tfidf">TF-IDF · offline lexical baseline</option>
         </select>
-      </label>
+      </div>
       {c.model !== "local-tfidf" && (
         <small>
           Install locally with <code>ollama pull {c.model}</code>
         </small>
       )}
+      <div className="row">
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={c.contextual}
+            onChange={(e) => config({ ...c, contextual: e.target.checked })}
+          />
+          Contextual embeddings
+        </label>
+        <Hint text="Include the source, section and a short lead-in from the previous passage when encoding. The original text stays intact." />
+      </div>
       <OptionsForm opts={o} set={set} idx={idx} />
       <button className="primary" disabled={busy}>
         <Check />
@@ -246,6 +299,8 @@ export function Inspector({
           c.text
         )}
       </p>
+      {idx.metadata.find((d) => d.name === c.source)?.pdf &&
+        c.location.startsWith("Page ") && <PDFPage idx={idx} id={id} />}
       {c.start > 0 && idx.config.overlap > 0 && (
         <small>
           The highlighted {idx.config.overlap} words also appear at the end of
@@ -336,7 +391,7 @@ export function Inspector({
   );
 }
 
-type Mutate = (path: string, method: string, data?: FormData) => void;
+type Mutate = (path: string, method: string, data?: unknown) => void;
 export function Library({
   idx,
   mutate,
@@ -351,6 +406,9 @@ export function Library({
   const [filter, choose] = useState("");
   const [search, change] = useState("");
   const [replace, set] = useState(false);
+  const [tag, tagged] = useState("");
+  const [url, link] = useState("");
+  const [pages, limit] = useState(1);
   const file = useRef<HTMLInputElement>(null);
   function add(files: FileList | null) {
     if (!files?.length || busy) return;
@@ -361,7 +419,11 @@ export function Library({
       return;
     const data = new FormData();
     for (const f of files) data.append("files", f);
-    mutate("documents?replace=" + replace, "POST", data);
+    mutate(
+      "documents?replace=" + replace + "&tag=" + encodeURIComponent(tag),
+      "POST",
+      data,
+    );
   }
   const chunks = idx.chunks.filter(
     (c) =>
@@ -372,7 +434,17 @@ export function Library({
     <div className="library">
       <div className="stack">
         <section className="card pad stack">
-          <h2>Import documents</h2>
+          <div className="row">
+            <h2>Import documents</h2>
+            <Hint text="Select several files in one go. You can keep asking questions while they are indexed. If any file fails, nothing is replaced." />
+          </div>
+          <input
+            aria-label="Import tag"
+            placeholder="Optional tag, e.g. Finance"
+            maxLength={60}
+            value={tag}
+            onChange={(e) => tagged(e.target.value)}
+          />
           <button
             className="drop"
             disabled={busy}
@@ -385,13 +457,16 @@ export function Library({
           >
             <UploadCloud />
             Drop files or click to browse
-            <small>PDF, TXT, MD, CSV, JSON, JSONL, SQLite · 10 MiB each</small>
+            <small>
+              PDF, Word, Excel, PowerPoint, TXT, MD, CSV, JSON, JSONL, SQLite ·
+              10 MiB each
+            </small>
           </button>
           <input
             hidden
             type="file"
             ref={file}
-            accept=".md,.txt,.csv,.json,.jsonl,.db,.sqlite,.sqlite3,.pdf"
+            accept=".docx,.xlsx,.pptx,.md,.txt,.csv,.json,.jsonl,.db,.sqlite,.sqlite3,.pdf"
             multiple
             onChange={(e) => {
               add(e.target.files);
@@ -407,10 +482,45 @@ export function Library({
             Replace collection on import
           </label>
           <small>
-            Scanned PDF pages use local OCR and may take longer. Files stay in
-            this server’s memory until removed or restarted. Use trusted files
-            only.
+            Scanned pages use local OCR. Extracted text, vectors and source PDFs
+            are saved in this workspace. Use trusted files.
           </small>
+          <details className="advanced">
+            <summary>Import a website</summary>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                mutate("web", "POST", { url, pages, tag });
+              }}
+            >
+              <label>
+                Public HTTPS page
+                <input
+                  required
+                  type="url"
+                  placeholder="https://example.org/guide"
+                  value={url}
+                  onChange={(e) => link(e.target.value)}
+                />
+              </label>
+              <label>
+                Pages to add
+                <select value={pages} onChange={(e) => limit(+e.target.value)}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                Follows links on the same host. Website imports always append.
+              </small>
+              <button className="secondary" disabled={busy}>
+                <Globe />
+                Add web pages
+              </button>
+            </form>
+          </details>
         </section>
         <section className="card pad stack">
           <h2>Documents · {idx.sources.length}</h2>
@@ -421,7 +531,14 @@ export function Library({
                 onClick={() => choose(filter === s ? "" : s)}
               >
                 <FileText style={{ color: color(idx, s) }} />
-                {s}
+                <span>
+                  {s}
+                  <small className="doc-meta">
+                    {idx.metadata.find((d) => d.name === s)?.tag} ·{" "}
+                    {idx.chunks.filter((c) => c.source === s).length} chunks ·{" "}
+                    {idx.metadata.find((d) => d.name === s)?.added}
+                  </small>
+                </span>
               </button>
               <button
                 className="icon ml"
@@ -493,198 +610,6 @@ export function Library({
   );
 }
 
-const labels = {
-  hit: "Hit rate",
-  mrr: "MRR",
-  precision: "Precision",
-  recall: "Recall",
-  faithfulness: "Faithfulness",
-};
-const keys = Object.keys(labels) as Metric[];
-function display(k: Metric, n: number | null) {
-  return n === null
-    ? "—"
-    : k === "mrr"
-      ? n.toFixed(3)
-      : (n * 100).toFixed(1) + "%";
-}
-type Result = { report: Report; opts: Options; cases: unknown };
-export function Evaluate({
-  idx,
-  opts,
-  open,
-}: {
-  idx: Index;
-  opts: Options;
-  open: (id: number) => void;
-}) {
-  const [o, set] = useState(opts);
-  const [text, edit] = useState(JSON.stringify(idx.golden, null, 2));
-  const [results, save] = useState<Result[]>([]);
-  const [error, fail] = useState("");
-  const [busy, wait] = useState(false);
-  const [latest, prev] = results;
-  async function test() {
-    wait(true);
-    fail("");
-    try {
-      const cases = JSON.parse(text);
-      if (
-        o.groq &&
-        !confirm(
-          "Send these questions, retrieved passages and answers to Groq for generation and judging? This can use up to two API calls per question.",
-        )
-      )
-        return;
-      const report = await api<Report>("evaluate", idx.revision, "POST", {
-        ...o,
-        cases,
-      });
-      save([{ report, opts: o, cases }, ...results.slice(0, 1)]);
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="library">
-      <div className="card pad stack">
-        <h2>Golden dataset</h2>
-        <small>
-          Each question needs one or more exact evidence phrases. All chunks
-          containing a phrase count as relevant. Edit the sample JSON for your
-          own documents.
-        </small>
-        <textarea
-          aria-label="Golden dataset JSON"
-          value={text}
-          onChange={(e) => edit(e.target.value)}
-        />
-        <button
-          className="link"
-          onClick={() => edit(JSON.stringify(idx.golden, null, 2))}
-        >
-          Load sample questions
-        </button>
-        <OptionsForm opts={o} set={set} idx={idx} />
-        <button
-          className="primary"
-          onClick={test}
-          disabled={busy || !idx.chunks.length}
-        >
-          <Play />
-          {busy ? "Evaluating…" : "Run evaluation"}
-        </button>
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <div className="stack">
-        {!latest ? (
-          <section className="card pad stack">
-            <h2>Measure retrieval and grounding</h2>
-            <p>
-              Run the dataset, then switch search methods to compare scores on
-              the same questions.
-            </p>
-            {[
-              "Hit rate counts questions with a relevant result.",
-              "MRR rewards finding the first relevant result early.",
-              "Precision measures relevant results per requested slot.",
-              "Recall measures coverage of all labeled chunks.",
-              "Faithfulness checks claims against the context using Groq. Local mode only verifies exact quotes.",
-            ].map((t) => (
-              <div className="row" key={t}>
-                <ArrowRight />
-                {t}
-              </div>
-            ))}
-          </section>
-        ) : (
-          <>
-            <section className="card pad stack">
-              <div className="row">
-                <h2>Results · {latest.report.rows.length} questions</h2>
-                <button
-                  aria-label="Export results"
-                  className="icon ml"
-                  onClick={() =>
-                    download("evaluation", { ...latest, config: idx.config })
-                  }
-                >
-                  <Download />
-                </button>
-              </div>
-              <div className="overflow">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Method</th>
-                      {keys.map((k) => (
-                        <th key={k}>{labels[k]}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      latest,
-                      ...(prev &&
-                      JSON.stringify(prev.cases) ===
-                        JSON.stringify(latest.cases)
-                        ? [prev]
-                        : []),
-                    ].map((r, i) => (
-                      <tr key={i}>
-                        <td>
-                          {r.opts.method} @{r.opts.k} ·{" "}
-                          {r.opts.groq ? "Groq" : "quote"} {i ? "(prior)" : ""}
-                        </td>
-                        {keys.map((k) => (
-                          <td key={k}>{display(k, r.report.scores[k])}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <small>
-                Groq estimates claim support. Local faithfulness is only an
-                exact-quote check. Unanswered cases are excluded from that
-                metric.
-              </small>
-            </section>
-            <section className="card pad stack">
-              <h2>Question breakdown</h2>
-              {latest.report.rows.map((r, i) => (
-                <details key={i}>
-                  <summary>
-                    {r.question} · MRR {r.scores.mrr?.toFixed(2)}
-                  </summary>
-                  <p>{r.answer}</p>
-                  <small>
-                    Relevant chunks{" "}
-                    {r.relevant.map((id) => "#" + number(id)).join(", ")}
-                  </small>
-                  <div className="row wrap">
-                    {r.hits.map((id) => (
-                      <button
-                        className="link"
-                        onClick={() => open(id)}
-                        key={id}
-                      >
-                        {r.relevant.includes(id) && <Check />}#{number(id)}
-                      </button>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </section>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function History({
   runs,
   restore,
@@ -702,8 +627,7 @@ export function History({
         <button className="list-item row" key={i} onClick={() => restore(r)}>
           <b>{r.request.question}</b>
           <small>
-            {methods[r.request.method]} · Top {r.request.k} ·{" "}
-            {r.request.groq ? "Groq" : "Extractive"} ·{" "}
+            {methods[r.request.method]} · Top {r.request.k} · {r.generator} ·{" "}
             {time(r.retrieval_ms + r.generation_ms)}
           </small>
           <ChevronRight className="ml" />

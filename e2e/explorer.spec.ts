@@ -72,3 +72,75 @@ test("import, re-chunk and search a private collection on mobile", async ({
   await button("Remove colors.txt").click();
   await expect(page.getByText("Chunks · 0", { exact: true })).toBeVisible();
 });
+
+test("explore help, the 3D view and the pairwise similarity grid", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const stage = page.locator(".stage button").nth(2);
+  await stage.focus();
+  await expect(page.getByRole("tooltip")).toContainText("list of numbers");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.getByLabel("Projection").selectOption("3d");
+  await expect(page.locator(".point")).toHaveCount(120);
+  await page.getByLabel("Projection").selectOption("heat");
+  await expect(page.locator(".cells button")).toHaveCount(100);
+  await page.locator(".cells button").first().click();
+  await expect(page.getByRole("dialog")).toContainText("Vector values");
+});
+
+test("save a workspace and recover from a duplicate upload", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(page.locator(".hit").first()).toBeVisible();
+  await button("Workspaces").click();
+  await page.getByLabel("New workspace").fill("Research");
+  await button("Create workspace").click();
+  const upload = async (name: string) => {
+    const choose = page.waitForEvent("filechooser");
+    await page.locator(".drop").click();
+    await (
+      await choose
+    ).setFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from("Library opens each weekend at ten."),
+    });
+  };
+  await upload("hours.txt");
+  await expect(page.getByText("Chunks · 1", { exact: true })).toBeVisible();
+  await upload("another-copy.txt");
+  await expect(page.getByRole("alert")).toContainText("duplicates");
+  await page.reload();
+  await button("Knowledge base").click();
+  await expect(page.locator(".doc")).toHaveCount(1);
+  await expect(page.locator(".doc")).toContainText("hours.txt");
+  await button("Workspaces").click();
+  await page.getByRole("dialog").getByText("Getting started").click();
+  await button("Knowledge base").click();
+  await expect(page.locator(".doc")).toHaveCount(5);
+});
+
+test("a mobile help note opens by touch and stays in the viewport", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    viewport: { width: 360, height: 740 },
+  });
+  await page.goto("http://127.0.0.1:18791/");
+  await page.getByRole("button", { name: "Pipeline settings" }).tap();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("button", { name: "Explain this setting" })
+    .first()
+    .tap();
+  const tip = dialog.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await page.close();
+});

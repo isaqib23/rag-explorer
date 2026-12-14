@@ -14,7 +14,10 @@ import {
   Download,
   FileStack,
   FileText,
-  Github,
+  ChevronRight,
+  UserRound,
+  FolderOpen,
+  ScanSearch,
   History as HistoryIcon,
   Layers,
   ListFilter,
@@ -44,10 +47,12 @@ import {
   type Options,
   type Run,
 } from "./core";
+import { Evaluate } from "./Lab";
+import { Account, Workspace, Hint, Trace } from "./Guide";
+import { defaults, workspace, submit } from "./core";
 import { VectorMap } from "./Map";
 import {
   Comparison,
-  Evaluate,
   History,
   Inspector,
   Library,
@@ -62,6 +67,8 @@ const tabs = [
   ["History", HistoryIcon],
 ] as const;
 const titles = {
+  account: "Local account",
+  spaces: "Workspaces",
   settings: "Pipeline settings",
   map: "Reading the vector space",
   retrieval: "Compare retrieval methods",
@@ -71,7 +78,13 @@ const titles = {
   embeddings: "Embedding matrix",
 };
 type Panel = keyof typeof titles | number | null;
-const defaults: Options = { method: "cosine", k: 5, groq: false };
+const steps = [
+  "Import files and web pages. Each document stays in this workspace.",
+  "Split long documents into passages you can search and cite. Change their size or overlap here.",
+  "Turn each passage into a list of numbers that represents its meaning.",
+  "Compare how meaning, exact terms and a combination of both rank the same passages.",
+  "Inspect the context, time, cost and evidence behind the answer.",
+];
 function App() {
   const [page, go] = useState(0);
   const [idx, setIndex] = useState<Index>();
@@ -100,6 +113,7 @@ function App() {
     fail("");
   }
   function reset(d: Index) {
+    workspace(d.workspace);
     setIndex(d);
     show(null);
     select(null);
@@ -118,7 +132,11 @@ function App() {
   }
   useEffect(() => {
     task("Loading the index", async () => {
-      const d = await api<Index>("index");
+      const d = await api<Index>("index").catch(async (e) => {
+        if (!workspace()) throw e;
+        workspace("");
+        return api<Index>("index");
+      });
       reset(d);
       if (d.sources.includes("RAG_Fundamentals.md")) {
         change(d.golden[0].question);
@@ -151,7 +169,8 @@ function App() {
     task("Applying settings", async () => {
       let next = d;
       if (JSON.stringify(c) !== JSON.stringify(d.config)) {
-        next = await api<Index>("index", d.revision, "PUT", c);
+        await submit("index", d.revision, "PUT", c, wait);
+        next = await api<Index>("index");
         reset(next);
       }
       setOpts(o);
@@ -160,9 +179,11 @@ function App() {
       else select(null);
     });
   }
-  function mutate(path: string, method: string, data?: FormData) {
+  function mutate(path: string, method: string, data?: unknown) {
     task("Rebuilding index", async () => {
-      const next = await api<Index>(path, d.revision, method, data);
+      await submit(path, d.revision, method, data, wait);
+      const next = await api<Index>("index");
+      setOpts({ ...opts, source: "", tag: "", since: "" });
       reset(next);
       change("");
     });
@@ -171,7 +192,8 @@ function App() {
     go(0);
     select(r);
     change(r.request.question);
-    setOpts({ method: r.request.method, k: r.request.k, groq: r.request.groq });
+    const { question: _, ...options } = r.request;
+    setOpts(options);
     copy(false);
   }
   const stages = [
@@ -195,7 +217,7 @@ function App() {
     [
       Sparkles,
       "Generation",
-      opts.groq ? "Groq" : "Extractive",
+      opts.groq ? "Groq" : opts.local ? "Local model" : "Extractive",
       () => show("prompt"),
     ],
   ] as const;
@@ -220,10 +242,18 @@ function App() {
             ))}
           </nav>
           <div className="row utility">
-            <span className="status" title="In-memory index">
-              <i />
-              Local
-            </span>
+            <Hint text="Switch collections or start a private workspace for a new topic.">
+              <button
+                disabled={!!busy}
+                className="switch"
+                onClick={() => show("spaces")}
+                aria-label="Workspaces"
+              >
+                <FolderOpen />
+                <span>{d.spaces.find((s) => s.id === d.workspace)?.name}</span>
+                <ChevronDown />
+              </button>
+            </Hint>
             <button
               className="icon"
               aria-label="How it works"
@@ -231,21 +261,30 @@ function App() {
             >
               <CircleHelp />
             </button>
-            <a
-              className="icon"
-              aria-label="GitHub repository"
-              href="https://github.com/isaqib23/rag-explorer"
-              target="_blank"
-              rel="noreferrer"
+            <Hint
+              text={
+                d.user
+                  ? "Signed in as " + d.user
+                  : "Save guest workspaces to an account on this server."
+              }
             >
-              <Github />
-            </a>
+              <button
+                aria-label="Local account"
+                className="icon avatar"
+                onClick={() => show("account")}
+              >
+                <UserRound />
+              </button>
+            </Hint>
           </div>
         </div>
       </header>
       <main className="container">
         <div className="title row">
           <h1>{tabs[page][0]}</h1>
+          {page === 0 && (
+            <Hint text="Ask a question, open a source number in the answer and check the matching words. The pipeline below shows how it worked." />
+          )}
           {busy && (
             <span className="progress">
               <LoaderCircle />
@@ -280,14 +319,16 @@ function App() {
                 maxLength={1000}
                 onChange={(e) => change(e.target.value)}
               />
-              <button
-                type="button"
-                className="examples"
-                onClick={() => show("examples")}
-              >
-                Examples
-                <ChevronDown />
-              </button>
+              {d.sources.includes("RAG_Fundamentals.md") && (
+                <button
+                  type="button"
+                  className="examples"
+                  onClick={() => show("examples")}
+                >
+                  Examples
+                  <ChevronDown />
+                </button>
+              )}
               <button
                 className="primary"
                 disabled={!!busy || !d.chunks.length || !q.trim()}
@@ -296,22 +337,56 @@ function App() {
                 Run query
               </button>
             </form>
-            <div className="pipeline">
+            <div
+              className={
+                "pipeline" + (busy === "Running query" ? " running" : "")
+              }
+            >
               {stages.map(([Icon, name, detail, click], i) => (
                 <div className="stage" key={name}>
                   {i > 0 && <ArrowRight />}
-                  <button onClick={click}>
-                    <span className={"tile t" + i}>
-                      <Icon />
-                    </span>
-                    <span>
-                      <b>{name}</b>
-                      <small>{detail}</small>
-                    </span>
-                  </button>
+                  <Hint text={steps[i]}>
+                    <button onClick={click}>
+                      <span className={"tile t" + i}>
+                        <Icon />
+                      </span>
+                      <span>
+                        <b>{name}</b>
+                        <small>{detail}</small>
+                      </span>
+                    </button>
+                  </Hint>
                 </div>
               ))}
             </div>
+            {opts.source ||
+            opts.tag ||
+            opts.minimum ||
+            opts.since ||
+            opts.rerank ||
+            opts.path !== "direct" ||
+            opts.parent ||
+            opts.rewrite ? (
+              <button
+                className="active-search"
+                onClick={() => show("settings")}
+              >
+                Search options ·{" "}
+                {[
+                  opts.source,
+                  opts.tag,
+                  opts.minimum ? "Minimum " + opts.minimum : "",
+                  opts.since,
+                  opts.rerank ? "Reranked" : "",
+                  opts.path !== "direct" ? opts.path : "",
+                  opts.parent ? "Surrounding context" : "",
+                  opts.rewrite ? "Rewritten" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}{" "}
+                <ChevronRight />
+              </button>
+            ) : null}
             {!!d.chunks.length ? (
               <div className="dashboard">
                 {run && run.request.question !== q && (
@@ -338,7 +413,10 @@ function App() {
                       onClick={() => show("retrieval")}
                     >
                       <ListFilter />
-                      {methods[opts.method]}
+                      {run
+                        ? (methods[run.score_kind as Options["method"]] ??
+                          run.score_kind)
+                        : methods[opts.method]}
                     </button>
                   </div>
                   <div className="hits" key={run?.request.question}>
@@ -397,7 +475,11 @@ function App() {
                     <MessageSquareText />
                     <h2>Answer</h2>
                     <span className="badge">
-                      {opts.groq ? d.groq : "Extractive"}
+                      {opts.groq
+                        ? d.groq
+                        : opts.local
+                          ? "Ollama"
+                          : "Extractive"}
                     </span>
                     {run && (
                       <>
@@ -450,12 +532,32 @@ function App() {
                         })
                       : "Run a query to see the answer and citations."}
                   </p>
+                  {run && (
+                    <div className="answer-footer row wrap">
+                      <button className="link" onClick={() => show("prompt")}>
+                        <ScanSearch />
+                        Explain this answer
+                        <ChevronRight />
+                      </button>
+                      {(run.checks.some((c) => c.status !== "Text match") ||
+                        !run.hits.length) && <small>Review the evidence</small>}
+                    </div>
+                  )}
                 </section>
               </div>
             ) : (
-              <button className="secondary" onClick={() => go(1)}>
-                Import documents to start
-              </button>
+              <section className="card pad empty">
+                <FolderOpen />
+                <h2>Add your first document</h2>
+                <p>
+                  Import a file or a web page. Then ask a question to see which
+                  passages support the answer.
+                </p>
+                <button className="primary" onClick={() => go(1)}>
+                  Open Knowledge base
+                  <ArrowRight />
+                </button>
+              </section>
             )}
           </>
         )}
@@ -469,7 +571,17 @@ function App() {
           />
         )}
         <div hidden={page !== 2}>
-          <Evaluate key={d.revision} idx={d} opts={opts} open={show} />
+          <Evaluate
+            key={d.revision}
+            idx={d}
+            opts={opts}
+            open={show}
+            locked={!!busy}
+            apply={(c, o) => {
+              go(0);
+              apply(c, o);
+            }}
+          />
         </div>
         {page === 3 && <History runs={runs} restore={restore} />}
       </main>
@@ -483,8 +595,23 @@ function App() {
           close={close}
         >
           {alert}
+          {panel === "account" && <Account idx={d} />}
+          {panel === "spaces" && (
+            <Workspace
+              idx={d}
+              onChange={(next) => {
+                reset(next);
+                change("");
+                setOpts(defaults);
+                go(next.chunks.length ? 0 : 1);
+              }}
+            />
+          )}
           {panel === "settings" && (
-            <Settings idx={d} opts={opts} busy={!!busy} apply={apply} />
+            <>
+              {busy && <p role="status">{busy}</p>}
+              <Settings idx={d} opts={opts} busy={!!busy} apply={apply} />
+            </>
           )}
           {typeof panel === "number" && (
             <Inspector idx={d} id={panel} run={run} />
@@ -517,7 +644,9 @@ function App() {
               <p>
                 <b>PCA 2D</b> projects the vectors onto two high-variance
                 directions. The axes are scaled independently. Rankings use the
-                original {d.dimensions} dimensions.
+                original {d.dimensions} dimensions. Use 3D to rotate the
+                projection around two axes. The heatmap compares each pair of
+                displayed passages.
               </p>
             </div>
           )}
@@ -525,7 +654,9 @@ function App() {
             <div className="stack">
               <p>
                 Start with a sample question or import your own documents in
-                Knowledge base. Your collection lives in server memory.
+                Knowledge base. Your workspace saves changes locally. Register
+                under Local account to keep access when the guest cookie
+                expires.
               </p>
               <p>
                 Click any pipeline step to see what happens there. Run a query
@@ -552,7 +683,8 @@ function App() {
               <p>
                 {d.chunks.length} rows × {d.dimensions} dimensions ·{" "}
                 {((d.chunks.length * d.dimensions * 4) / 1024).toFixed(1)} KiB
-                of float32 values · indexed in {time(d.elapsed)}
+                of float32 values · indexed in {time(d.elapsed)} · {d.reused}{" "}
+                vectors reused on last build
               </p>
               <button className="secondary" onClick={() => show("settings")}>
                 Change model
@@ -592,23 +724,26 @@ function App() {
           {panel === "prompt" && (
             <div className="stack">
               <p>
-                {opts.groq
-                  ? "Groq uses " +
-                    d.groq +
-                    " to answer from the supplied context."
-                  : "Extractive mode quotes the first match verbatim. No language model receives the context."}
+                {opts.local
+                  ? "Ollama writes an answer locally from the selected passages."
+                  : opts.groq
+                    ? "Groq uses " +
+                      d.groq +
+                      " to answer from the supplied context."
+                    : "Extractive mode quotes the first match verbatim. No language model receives the context."}
               </p>
               <button className="secondary" onClick={() => show("settings")}>
                 Change answer mode
               </button>
               {run && (
                 <>
+                  <Trace run={run} open={show} revision={d.revision} />
                   <small>
                     Encoding and search · {time(run.retrieval_ms)}　 Answer ·{" "}
                     {time(run.generation_ms)}
                   </small>
                   <h3>
-                    {run.system ? "Prompt sent to Groq" : "Retrieved context"}
+                    {run.system ? "Generation prompt" : "Retrieved context"}
                   </h3>
                   <pre>
                     {run.system}

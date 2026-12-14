@@ -135,9 +135,9 @@ def normalize(matrix):
 
 
 def project(matrix):
-    # Two principal directions via deterministic subspace iteration.
+    # Three principal directions via deterministic subspace iteration.
     x = matrix - matrix.mean(axis=0)
-    axes = np.random.default_rng(42).normal(size=(x.shape[1], 2)).astype(np.float32)
+    axes = np.random.default_rng(42).normal(size=(x.shape[1], 3)).astype(np.float32)
     for _ in range(18):
         axes = np.linalg.qr(x.T @ (x @ axes))[0]
     xy = x @ axes

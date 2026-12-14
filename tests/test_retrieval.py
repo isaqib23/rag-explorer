@@ -79,3 +79,29 @@ def test_tuning_preserves_index():
     assert len(result["trials"]) == 2
     assert all(t["objective"] > 0 for t in result["trials"])
     assert idx.revision == original
+
+
+def test_grouped_citations(monkeypatch):
+    from backend.generation import generate
+
+    monkeypatch.setattr(
+        "backend.generation.chat", lambda *args, **kwargs: "Blue sky. [1, 2]"
+    )
+    answer, _ = generate("Color?", ["blue", "sky"], False, True)
+    assert answer == "Blue sky. [1] [2]"
+    assert verify(answer, ["blue", "sky"])[0]["status"] == "Text match"
+
+
+def test_audit_is_limited_to_cited_passages(monkeypatch):
+    from backend.generation import audit
+
+    def judge(system, payload, structured):
+        assert payload["evidence"] == ["Birds fly."]
+        return {"supported": False}
+
+    monkeypatch.setattr("backend.generation.chat", judge)
+    rows = audit("Birds swim [1]. Birds read [9].", ["Birds fly.", "Birds swim."])
+    assert [c["verdict"] for c in rows] == [
+        "Possible unsupported claim",
+        "Missing valid evidence",
+    ]

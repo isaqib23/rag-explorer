@@ -17,7 +17,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from .evaluation import GOLD, Evaluation, evaluate
-from .generation import INSTRUCTION, PERSONAL, SYSTEM, billing, generate, model, verify
+from .generation import (
+    INSTRUCTION,
+    PERSONAL,
+    SYSTEM,
+    audit,
+    billing,
+    generate,
+    model,
+    verify,
+)
 from .index import Config, Index, Search
 from .ingest import MAX_BYTES, read_document
 from .jobs import Jobs
@@ -439,9 +448,36 @@ def query(req: Request, request: Query, revision: str):
     )
 
 
+class CheckAnswer(BaseModel):
+    answer: str = Field(max_length=12000)
+    hits: list[int] = Field(max_length=20)
+    parent: bool = False
+    mask: bool = True
+
+
+@app.post("/api/audit")
+def review_answer(request: Request, revision: str, body: CheckAnswer):
+    from .generation import protect
+
+    _, idx = resolve(request, revision)
+    if any(i < 0 or i >= len(idx.chunks) for i in body.hits):
+        raise ValueError("This answer belongs to a different index.")
+    evidence = [protect(p, body.mask) for p in passages(idx, body.hits, body.parent)]
+    return audit(body.answer, evidence)
+
+
 @app.post("/api/evaluate")
 def benchmark(req: Request, request: Evaluation, revision: str):
     return evaluate(resolve(req, revision)[1], request)
+
+
+@app.post("/api/similarity")
+def similarity(request: Request, revision: str, ids: list[int]):
+    _, idx = resolve(request, revision)
+    if len(ids) > 20 or any(i < 0 or i >= len(idx.chunks) for i in ids):
+        raise ValueError("Choose up to 20 valid passages.")
+    rows = idx.matrix[ids]
+    return (rows @ rows.T).clip(-1, 1).tolist()
 
 
 @app.get("/api/page/{chunk_id}")
