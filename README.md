@@ -34,13 +34,15 @@ Use **Knowledge base** to drop multiple files. Selecting **Replace collection** 
 
 | Input | Section boundaries |
 | --- | --- |
-| PDF with selectable text | One page per section, extracted with PyPDF2. Scans require OCR first. |
+| PDF | PyPDF2 extracts selectable text. Pages without a text layer use local Poppler and Tesseract OCR. Look for the OCR label in the chunk inspector. |
 | UTF-8 TXT or Markdown | Blank lines separate paragraphs. |
 | CSV | A row with its column names. |
 | JSON or JSONL | Each array item, single document or JSON line. |
 | SQLite snapshot (.db, .sqlite, .sqlite3) | Each regular table row, excluding binary columns. Upload a self-contained snapshot with changes checkpointed. |
 
-The default splitter keeps these boundaries and applies overlapping windows inside long sections. Document-wide mode concatenates sections first. Chunk size uses whitespace-delimited words. The stride is size minus overlap. Word counts and model token counts differ, so reduce the size when an encoder rejects a long input.
+The default splitter keeps these boundaries and applies overlapping windows inside long sections. Document-wide mode concatenates sections first. Chunk size uses whitespace-delimited words. The stride is size minus overlap. When a passage exceeds the model token limit, the encoder splits it into smaller pieces, averages their vectors by character count and normalizes the result. This keeps the entire passage and its citation intact.
+
+The Compose image includes English and Arabic OCR. For native development, install Poppler (pdftoppm) and Tesseract with the required language data. Set OCR_LANG to select languages, for example `eng+ara`. Native OCR defaults to English. Verify scanned text against the page before relying on it. A renamed Apple metadata file has no PDF pages and requires a fresh export of the original.
 
 Limits are 10 MiB per file, 40 files, 2 million extracted characters, 3,000 chunks and 8,000 characters per chunk. No live database credentials or arbitrary SQL are needed. The UI numbers chunks from 1. JSON IDs and offsets start at 0, with exclusive end offsets.
 

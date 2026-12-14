@@ -407,8 +407,9 @@ export function Library({
             Replace collection on import
           </label>
           <small>
-            Files stay in this server’s memory until removed or restarted. Use
-            trusted files only.
+            Scanned PDF pages use local OCR and may take longer. Files stay in
+            this server’s memory until removed or restarted. Use trusted files
+            only.
           </small>
         </section>
         <section className="card pad stack">

@@ -8,7 +8,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyPDF2 import PdfReader
+from .pdf import PDFError, pdf_sections
 
 MAX_BYTES = 10 * 1024**2
 MAX_CHARS = 2_000_000
@@ -58,9 +58,7 @@ def sqlite_sections(data):
 
 def sections(ext, data):
     if ext == ".pdf":
-        pdf = PdfReader(io.BytesIO(data))
-        for n, page in enumerate(pdf.pages, 1):
-            yield f"Page {n}", page.extract_text() or ""
+        yield from pdf_sections(data)
     elif ext in {".db", ".sqlite", ".sqlite3"}:
         yield from sqlite_sections(data)
     elif ext in {".txt", ".md", ".csv", ".json", ".jsonl"}:
@@ -97,6 +95,8 @@ def read_document(name: str, data: bytes) -> Document:
             if total > MAX_CHARS or len(parts) >= MAX_CHUNKS:
                 raise OverflowError
             parts.append((label, text.strip()))
+    except PDFError as exc:
+        raise ValueError(f"{name}: {exc}") from exc
     except OverflowError:
         raise ValueError(
             "Reduce the file to 2 million characters and 3,000 sections."
@@ -106,7 +106,9 @@ def read_document(name: str, data: bytes) -> Document:
             f"Cannot parse {name}. Check the format, encoding or encryption."
         ) from exc
     if not parts:
-        raise ValueError(f"No readable text in {name}. Scanned pages need OCR.")
+        raise ValueError(
+            f"No readable text in {name}. Check for blank pages or try a clearer export."
+        )
     return Document(name, parts)
 
 

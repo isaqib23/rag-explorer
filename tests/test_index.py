@@ -97,3 +97,76 @@ def test_pdf_with_text():
     assert read_document("a.pdf", output.getvalue()).sections == [
         ("Page 1", "A sample passage")
     ]
+
+
+def test_context_retry_keeps_order_and_both_halves(monkeypatch):
+    import httpx
+
+    from backend.index import embed
+
+    def post(self, url, *, json):
+        assert json["truncate"] is False
+        request = httpx.Request("POST", "http://localhost/api/embed")
+        batch = json["input"]
+        if any(len(t) > 4 for t in batch):
+            return httpx.Response(
+                400,
+                request=request,
+                json={"error": "the input length exceeds the context length"},
+            )
+        rows = [[t.count("a"), t.count("b")] for t in batch]
+        return httpx.Response(200, request=request, json={"embeddings": rows})
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    result = embed(["a", "aaaa bbbb", "aaaabbbb", "b"], "all-minilm")
+    np.testing.assert_allclose(result, [[1, 0], [2, 2], [2, 2], [0, 1]])
+
+
+def test_unrelated_ollama_errors_are_not_retried(monkeypatch):
+    import httpx
+
+    from backend.index import embed
+
+    calls = []
+
+    def reject(self, url, *, json):
+        calls.append(url)
+        return httpx.Response(
+            400,
+            request=httpx.Request("POST", "http://localhost/api/embed"),
+            json={"error": "unsupported model"},
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", reject)
+    with pytest.raises(ValueError, match="HTTP 400"):
+        embed(["a", "b"], "all-minilm")
+    assert calls == ["/api/embed"]
+
+
+def test_only_image_pages_use_ocr(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend import pdf
+
+    class Page(dict):
+        def extract_text(self):
+            return self["text"]
+
+    pages = [
+        Page(text="selectable"),
+        Page({"/Contents": True}, text=" "),
+        Page(text=""),
+    ]
+    monkeypatch.setattr(
+        pdf, "PdfReader", lambda _: SimpleNamespace(pages=pages, is_encrypted=False)
+    )
+    calls = []
+
+    def read_page(data, n):
+        calls.append(n)
+        return "recognized"
+
+    monkeypatch.setattr(pdf, "ocr_page", read_page)
+    doc = read_document("mixed.pdf", b"%PDF-1.6")
+    assert calls == [2]
+    assert doc.sections == [("Page 1", "selectable"), ("Page 2 · OCR", "recognized")]

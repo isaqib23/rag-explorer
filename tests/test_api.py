@@ -120,3 +120,22 @@ def test_evidence_must_exist(api):
     )
     assert response.status_code == 400
     assert "No chunk contains" in response.json()["detail"]
+
+
+def test_metadata_file_is_rejected_without_logging_private_data(api, caplog):
+    import plistlib
+
+    client, data = api
+    blob = plistlib.dumps(
+        ["private.pdf", "file:///private/path", {}], fmt=plistlib.FMT_BINARY
+    )
+    response = client.post(
+        "/api/documents",
+        params={"replace": True, "revision": data["revision"]},
+        files={"files": ("private.pdf", blob)},
+    )
+    assert response.status_code == 400
+    assert "Apple metadata" in response.json()["detail"]
+    assert "Apple metadata" in caplog.text
+    assert "private" not in caplog.text
+    assert client.get("/api/index").json()["revision"] == data["revision"]

@@ -1,6 +1,7 @@
 """Small exact index. All ranking signals remain available for inspection."""
 
 import hashlib
+import logging
 import os
 import re
 from collections import Counter
@@ -31,30 +32,81 @@ class Search(BaseModel):
     method: Literal["cosine", "bm25", "hybrid"] = "cosine"
 
 
+logger = logging.getLogger("uvicorn.error")
+
+
+def _embed_batch(client, model, texts):
+    response = client.post(
+        "/api/embed", json={"model": model, "input": texts, "truncate": False}
+    )
+    if response.status_code == 400 and "context length" in response.text.lower():
+        # Isolate an oversized passage without dropping other rows or reordering them.
+        if len(texts) > 1:
+            mid = len(texts) // 2
+            return _embed_batch(client, model, texts[:mid]) + _embed_batch(
+                client, model, texts[mid:]
+            )
+        text = texts[0]
+        if len(text) < 2:
+            response.raise_for_status()
+        # Prefer the nearest central word break. Also handle unspaced text.
+        mid = len(text) // 2
+        breaks = [
+            i
+            for i in range(max(1, mid // 2), min(len(text), mid + mid // 2))
+            if text[i].isspace()
+        ]
+        cut = min(breaks, key=lambda i: abs(mid - i), default=mid)
+        parts = [text[:cut].strip(), text[cut:].strip()]
+        if not all(parts):
+            response.raise_for_status()
+        logger.info(
+            "Splitting oversized %s input for embedding (%d characters)",
+            model,
+            len(text),
+        )
+        # Keep one vector per displayed chunk. Weight by text length and normalize
+        # once in Index.encode so nested splits preserve both halves' contributions.
+        rows = _embed_batch(client, model, parts)
+        return [np.average(rows, axis=0, weights=[len(part) for part in parts])]
+
+    response.raise_for_status()
+    values = response.json()["embeddings"]
+    if not isinstance(values, list) or len(values) != len(texts):
+        raise ValueError
+    return values
+
+
 def embed(texts, model):
     endpoint = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     vectors = []
     try:
-        with httpx.Client(timeout=60, trust_env=False) as client:
+        with httpx.Client(base_url=endpoint, timeout=60, trust_env=False) as client:
             for i in range(0, len(texts), 32):
-                batch = texts[i : i + 32]
-                r = client.post(
-                    endpoint + "/api/embed",
-                    json={"model": model, "input": batch, "truncate": False},
-                )
-                r.raise_for_status()
-                values = r.json()["embeddings"]
-                if len(values) != len(batch):
-                    raise ValueError
-                vectors.extend(values)
+                vectors.extend(_embed_batch(client, model, texts[i : i + 32]))
         matrix = np.asarray(vectors, dtype=np.float32)
         if matrix.ndim != 2 or not np.isfinite(matrix).all() or not matrix.shape[1]:
             raise ValueError
         return matrix
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 404:
+            raise ValueError(
+                f"Ollama cannot find {model}. Run ollama pull {model}."
+            ) from exc
         raise ValueError(
-            f"Ollama could not embed this text. Check ollama serve, run ollama pull {model}, or try shorter chunks."
+            f"Ollama rejected an embedding request (HTTP {status}). Check the Ollama service logs."
         ) from exc
+    except httpx.TimeoutException as exc:
+        raise ValueError(
+            "Ollama timed out while embedding. Retry after the model loads."
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ValueError(
+            "Cannot reach Ollama. Start ollama serve or select TF-IDF in Pipeline settings."
+        ) from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"Ollama returned invalid vectors for {model}.") from exc
 
 
 STOP = set(

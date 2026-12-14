@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -16,9 +17,11 @@ from .evaluation import GOLD, Evaluation, evaluate
 from .generation import SYSTEM, generate, model
 from .index import Config, Index, Search
 from .ingest import MAX_BYTES, read_document
+from .pdf import PDFError
 
 load_dotenv()
 mutation = Lock()
+logger = logging.getLogger("uvicorn.error")
 
 
 def sample():
@@ -110,14 +113,40 @@ def upload(files: list[UploadFile], revision: str, replace: bool = False):
         docs = [] if replace else list(idx.docs)
         if len(docs) + len(files) > 40:
             raise ValueError("Limit the collection to 40 files.")
-        for file in files:
-            doc = read_document(file.filename or "", file.file.read(MAX_BYTES + 1))
-            if any(d.name == doc.name for d in docs):
-                raise ValueError(
-                    f"{doc.name} already exists. Rename it or remove the original."
+        for position, file in enumerate(files, 1):
+            data = file.file.read(MAX_BYTES + 1)
+            try:
+                doc = read_document(file.filename or "", data)
+                if any(d.name == doc.name for d in docs):
+                    raise ValueError(
+                        f"{doc.name} already exists. Rename it or remove the original."
+                    )
+            except ValueError as exc:
+                # Never log the name, file contents or arbitrary parser messages.
+                reason = (
+                    str(exc.__cause__)
+                    if isinstance(exc.__cause__, PDFError)
+                    else "Check file format, size, readable text and duplicate names."
                 )
+                logger.warning(
+                    "Import rejected during parsing (file %d of %d, %d bytes). %s",
+                    position,
+                    len(files),
+                    len(data),
+                    reason,
+                )
+                raise
             docs.append(doc)
-        app.state.index = build(docs, idx.config)
+        try:
+            app.state.index = build(docs, idx.config)
+        except ValueError as exc:
+            logger.warning("Import rejected during indexing. %s", exc)
+            raise
+        logger.info(
+            "Imported %d files, index now contains %d chunks",
+            len(files),
+            len(app.state.index.chunks),
+        )
         return state()
 
 
