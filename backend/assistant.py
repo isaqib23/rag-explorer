@@ -50,7 +50,7 @@ FORMAT = {
     "required": ["points"],
 }
 COVER = re.compile(
-    r"\b(?:cover(?:s|ed|age)?|co-?pay(?:ment)?s?|co-?insurance|reimburse\w*|deductible|insured|benefits?)\b",
+    r"\b(?:cover(?:s|ed|age)?|co-?pay(?:ment)?s?|co-?insurance|reimburse\w*|deductible|insured|insurance benefits?)\b",
     re.I,
 )
 TERMS = re.compile(
@@ -77,12 +77,12 @@ def topics(question):
     }
 
 
-def benefit(text, subjects):
+def benefit(text, subjects, pattern=TERMS):
     """Require a payment or exclusion term close to the subject, even in a long PDF."""
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         if sentence.endswith("?"):
             continue
-        for match in TERMS.finditer(sentence):
+        for match in pattern.finditer(sentence):
             around = sentence[max(0, match.start() - 105) : match.end() + 105]
             if not subjects or topics(around) & subjects:
                 return True
@@ -90,16 +90,23 @@ def benefit(text, subjects):
 
 
 def search(idx, message):
-    previous = message.previous
     q = message.question
-    follow = previous and (FOLLOW.search(q) or not topics(q))
-    history = previous if follow else []
-    related = " ".join(history)
     subject = topics(q)
-    if history and (not subject or FOLLOW.search(q)):
-        subject |= topics(related)
+    history = []
+    if FOLLOW.search(q) or not subject:
+        # Stop at the nearest self-contained question. Do not mix older topics.
+        for previous in reversed(message.previous):
+            history.insert(0, previous)
+            if topics(previous) and not FOLLOW.search(previous):
+                break
+    related = " ".join(history)
+    if not subject:
+        subject = topics(related)
     coverage = bool(COVER.search(q + " " + related))
     context = " ".join(sorted(topics(related) - topics(q)))[:200]
+    if coverage and topics(q) and re.match(r"^(?:what about|how about|and)\b", q, re.I):
+        # "What about vision?" changes the service, while retaining the question type.
+        context = "coverage"
     query = (q + " " + context).strip()
     options = Search(k=6, method="hybrid", source=message.source, local=True, mask=True)
     result = idx.rank(query, options)
@@ -121,6 +128,19 @@ def search(idx, message):
     return options, result, history, coverage, subject
 
 
+FULL = re.compile(
+    r"(?<!not )(?<!no )\b(?:fully covered|covered in full|full coverage|fully paid|100\s*%)",
+    re.I,
+)
+FULL_QUESTION = re.compile(
+    r"\b(?:fully|completely|in full|full coverage)\b|100\s*%", re.I
+)
+
+
+def figures(text):
+    return {v.replace(" ", "").strip() for v in NUMBERS.findall(text)}
+
+
 def checked(points, evidence, coverage, subject, question):
     accepted = []
     if not isinstance(points, list):
@@ -140,29 +160,20 @@ def checked(points, evidence, coverage, subject, question):
         ):
             continue
         # Refuse invented figures, including percentages and changes to decimal places.
-        if not {v.strip().replace(" ", "") for v in NUMBERS.findall(text)} <= {
-            v.strip().replace(" ", "") for v in NUMBERS.findall(source)
-        }:
+        if not figures(text) <= figures(source):
             continue
         if coverage:
             if not benefit(source, subject):
                 continue
-            if (
-                re.search(
-                    r"\b(?:fully|completely|in full|full coverage)\b|100\s*%",
-                    text + " " + question,
-                    re.I,
-                )
-                and re.search(
-                    r"^yes\b|(?<!not )\bfully covered\b|\bfull coverage\b|100\s*%",
-                    text,
-                    re.I,
-                )
-                and not re.search(
-                    r"(?<!not )\b(?:fully covered|covered in full|full coverage)\b|100\s*%",
-                    source,
-                    re.I,
-                )
+            claims_full = FULL.search(text) or (
+                FULL_QUESTION.search(question) and re.match(r"yes\b", text, re.I)
+            )
+            if claims_full and not benefit(source, subject, FULL):
+                continue
+            if re.match(r"yes\b", text, re.I) and benefit(
+                source,
+                subject,
+                re.compile(r"\b(?:not covered|no coverage|excluded)\b", re.I),
             ):
                 continue
         if text not in [row["text"] for row in accepted]:

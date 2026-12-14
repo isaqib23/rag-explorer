@@ -88,3 +88,27 @@ def test_offline_and_missing_results(monkeypatch):
         == "unavailable"
     )
     assert answer(idx, Message(question="Sailing?"))["state"] == "unknown"
+
+
+def test_do_not_transfer_full_coverage_between_services(monkeypatch):
+    idx = index("Dental care is covered at 80%. Vision is fully covered at 100%.")
+
+    def wrong_subject(*args, **kwargs):
+        return {
+            "points": [{"text": "Yes, dental is fully covered at 100%.", "source": 1}]
+        }
+
+    monkeypatch.setattr("backend.assistant.chat", wrong_subject)
+    reply = answer(idx, Message(question="Is dental fully covered?"))
+    assert reply["state"] == "unknown"
+
+
+def test_benefits_can_be_a_general_question(monkeypatch):
+    idx = index("The benefits of RAG include citing the source.")
+
+    def respond(*args, **kwargs):
+        return {"points": [{"text": "RAG can cite the source.", "source": 1}]}
+
+    monkeypatch.setattr("backend.assistant.chat", respond)
+    reply = answer(idx, Message(question="What are the benefits of RAG?"))
+    assert reply["state"] == "answered"

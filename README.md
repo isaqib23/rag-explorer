@@ -2,7 +2,9 @@
 
 Ask a question, see which passages influenced the answer, then change one setting and measure the difference. The starter workspace has five guides and eight labeled questions. You can explore it without an API key.
 
-![Playground with a cited answer, five processing stages, a vector map and the five closest passages](docs/playground-1440.png)
+**Ask Documents** opens first. It gives you a local chat with sources. Switch to **RAG Explorer** in the top bar to see how search works, change the pipeline or run experiments. Both views use the same files and workspaces.
+
+![Ask Documents with the sample guides, file picker and starter questions](docs/ask-documents.png)
 
 ## Start locally
 
@@ -14,7 +16,7 @@ ollama pull embeddinggemma
 ollama pull qwen2.5:1.5b
 ```
 
-The first model embeds documents. The second lets you compare models and rerank results. Qwen handles local answers, question drafts, rewriting, follow-up decisions and claim checks. Without Ollama, a new starter workspace falls back to TF-IDF and you can still use quoted answers.
+The first model embeds documents. The second lets you compare models and rerank results. Qwen handles local answers, question drafts, rewriting, follow-up decisions and claim checks. Without Ollama, a new starter workspace falls back to TF-IDF and you can still use quoted answers in RAG Explorer. Chat needs a running local model for generated answers.
 
 For a fresh checkout, copy [.env.example](.env.example) to `.env` and set a private `POSTGRES_PASSWORD` before the first launch. Keep that password with the database volume. Compose uses a development default when it is blank.
 
@@ -26,7 +28,22 @@ On Kiri, use `docker --context kiri compose up --build -d --wait`. Open [RAG Exp
 
 **Keep your work.** Use the account icon to create a local account before clearing cookies or switching browsers. Registration keeps your guest workspaces. Guest access depends on a 30-day browser cookie. Use the workspace menu labeled **Getting started** to create a separate collection for your files.
 
+## Ask your documents
+
+1. Open [Ask Documents](http://127.0.0.1:8792/#ask). Upload a file or try a sample question. A single uploaded file is selected automatically. For a batch, select a document in the sidebar or search all documents. On a phone, use the filter icon beside **Documents**.
+2. Type your question and press Enter. Use Shift+Enter for a line break. Ask a follow-up such as “What is the annual limit?” Chat can use up to three earlier questions to clarify the topic.
+3. Open a numbered citation or source row to see the passage. For PDFs with page-aware chunks, choose **View original PDF page**. Check figures and conditions against the original, especially when tables span rows or pages.
+4. Choose **Inspect in RAG Explorer** to see the original result, its search scores and **Explain this answer**. Running the query again uses Playground settings without chat history. Return to **Ask Documents** to continue your conversation.
+
+**New chat** clears the current conversation and keeps your documents. Switching the source, changing the index, changing workspaces or reloading also resets the chat. Conversations live in tab memory. Results you inspect remain in the Explorer's in-tab history until it resets.
+
+Chat combines keyword and vector search over the selected files. It uses a separate local answer prompt, even when the Playground uses Groq. It checks cited passage numbers and figures against the supplied text. English coverage questions get an additional check for nearby payment or exclusion language. If only definitions are found, chat can show **More evidence needed** and the closest passages. These checks can miss qualifications or misread a table. A missing answer does not establish that a benefit is excluded.
+
 ## Five minutes in the Playground
+
+Open [RAG Explorer](http://127.0.0.1:8792/#explorer) and choose **Playground**.
+
+![Playground with a cited answer, five processing stages, a vector map and the five closest passages](docs/playground-1440.png)
 
 1. Run **How does RAG reduce hallucinations?** Click the numbered citation to read its passage. Hover, tap or keyboard-focus a **?** for help.
 2. Open **Explain this answer** for the question, context, ranking decisions, stage timings and answer usage. With a generated answer you can ask the local model to check each claim against its own citations.
@@ -145,5 +162,6 @@ On the starter set with all-minilm, 64-word sections, 12-word overlap and five r
 | File and web imports | [ingest.py](backend/ingest.py), [pdf.py](backend/pdf.py), [webpages.py](backend/webpages.py) |
 | Persistence and jobs | [storage.py](backend/storage.py), [jobs.py](backend/jobs.py), [main.py](backend/main.py) |
 | Embeddings and search | [index.py](backend/index.py), [retrieval.py](backend/retrieval.py) |
+| Local document chat | [Ask.tsx](src/Ask.tsx), [assistant.py](backend/assistant.py) |
 | Answers and experiments | [generation.py](backend/generation.py), [evaluation.py](backend/evaluation.py), [lab.py](backend/lab.py) |
 | Interactive views | [main.tsx](src/main.tsx), [Guide.tsx](src/Guide.tsx), [Map.tsx](src/Map.tsx), [Tools.tsx](src/Tools.tsx), [Lab.tsx](src/Lab.tsx) |
