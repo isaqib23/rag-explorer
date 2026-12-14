@@ -14,6 +14,7 @@ from .ingest import split
 
 
 class Config(BaseModel):
+    strategy: Literal["sections", "window"] = "sections"
     size: int = Field(default=64, ge=8, le=256)
     overlap: int = Field(default=12, ge=0)
     model: Literal["all-minilm", "embeddinggemma", "local-tfidf"] = "all-minilm"
@@ -82,7 +83,7 @@ def project(matrix):
 class Index:
     def __init__(self, docs, config):
         self.docs, self.config = docs, config
-        self.chunks = split(docs, config.size, config.overlap)
+        self.chunks = split(docs, config.size, config.overlap, config.strategy)
         texts = [c.text for c in self.chunks]
         self.terms = [tokens(t) for t in texts]
         self.df = Counter(term for row in self.terms for term in row)

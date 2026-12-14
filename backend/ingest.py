@@ -48,7 +48,7 @@ def sqlite_sections(data):
             for n, row in enumerate(rows, 1):
                 fields = [
                     f"{col[0]}: {v}"
-                    for col, v in zip(rows.description, row)
+                    for col, v in zip(rows.description, row, strict=True)
                     if v is not None and not isinstance(v, bytes)
                 ]
                 yield f"{table} · row {n}", " | ".join(fields)
@@ -110,14 +110,19 @@ def read_document(name: str, data: bytes) -> Document:
     return Document(name, parts)
 
 
-def split(docs: list[Document], size: int, overlap: int) -> list[Chunk]:
+def split(
+    docs: list[Document], size: int, overlap: int, strategy: str = "sections"
+) -> list[Chunk]:
     if not 0 <= overlap < size:
         raise ValueError("Overlap must be smaller than chunk size.")
     chunks = []
     if sum(len(t) for d in docs for _, t in d.sections) > MAX_CHARS:
         raise ValueError("This workspace holds at most 2 million characters.")
     for doc in docs:
-        for label, text in doc.sections:
+        sections = doc.sections
+        if strategy == "window":
+            sections = [("Document", " ".join(text for _, text in sections))]
+        for label, text in sections:
             words = text.split()
             for start in range(0, len(words), size - overlap):
                 end = min(start + size, len(words))
