@@ -284,3 +284,46 @@ test("apply a measured method and result count to the playground", async ({
   await expect(page.locator(".stage").nth(3)).toContainText("Top 6");
   await expect(page.locator(".stage").nth(3)).toContainText("Hybrid");
 });
+
+test("dropdowns reserve space for one centered arrow across both views", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  async function checkDropdowns() {
+    const controls = page.locator("select:visible");
+    await expect(controls.first()).toBeVisible();
+    for (const control of await controls.all()) {
+      await expect(control).toHaveCSS("appearance", "none");
+      await expect(control).toHaveCSS("background-position-y", "50%");
+      const space = await control.evaluate((el) => {
+        const css = getComputedStyle(el);
+        return (
+          parseFloat(css.paddingRight) -
+          parseFloat(css.getPropertyValue("--arrow-inset")) -
+          parseFloat(css.backgroundSize)
+        );
+      });
+      expect(space).toBeGreaterThanOrEqual(8);
+    }
+  }
+  await page.goto("/");
+  await checkDropdowns();
+  await button("Compare documents").click();
+  await checkDropdowns();
+  await button("RAG Explorer").click();
+  await checkDropdowns();
+  await expect(page.locator(".choice svg")).toHaveCount(0);
+  await button("Pipeline settings").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("summary").first().click();
+  await checkDropdowns();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const strategy = dialog.getByLabel("Chunking strategy");
+  await strategy.press("s");
+  await expect(strategy).toHaveValue("semantic");
+  await checkDropdowns();
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(strategy).toHaveCSS("background-image", "none");
+  await expect(strategy).not.toHaveCSS("appearance", "none");
+});

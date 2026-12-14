@@ -7,7 +7,6 @@ import {
   RotateCcw,
   Info,
   Box,
-  ChevronDown,
 } from "lucide-react";
 import { api, color, number, score, type Index, type Run } from "./core";
 
@@ -141,7 +140,6 @@ export function VectorMap({ idx, run, open, focus, hover, explain }: Props) {
             <option value="3d">PCA 3D</option>
             <option value="heat">Heatmap</option>
           </select>
-          <ChevronDown />
         </label>
         <button
           className="icon"

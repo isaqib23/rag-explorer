@@ -505,12 +505,14 @@
   }
 }
 .composer .ask-model {
+  --arrow-inset: 6px;
   width: auto;
   max-width: 36%;
   border: 0;
   color: #63578a;
   font-size: 12px;
-  padding: 6px 2px;
+  padding-block: 6px;
+  padding-inline-start: 2px;
 }
 .review-line {
   display: block;
