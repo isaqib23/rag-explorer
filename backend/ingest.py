@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from .pdf import PDFError, pdf_sections
+from .retrieval import semantic_boundaries
 
 MAX_BYTES = 10 * 1024**2
 MAX_CHARS = 2_000_000
@@ -130,7 +131,11 @@ def read_document(name: str, data: bytes) -> Document:
 
 
 def split(
-    docs: list[Document], size: int, overlap: int, strategy: str = "sections"
+    docs: list[Document],
+    size: int,
+    overlap: int,
+    strategy: str = "sections",
+    encode=None,
 ) -> list[Chunk]:
     if not 0 <= overlap < size:
         raise ValueError("Overlap must be smaller than chunk size.")
@@ -139,12 +144,28 @@ def split(
         raise ValueError("This workspace holds at most 2 million characters.")
     for doc in docs:
         sections = doc.sections
-        if strategy == "window":
+        if strategy == "window" or (
+            strategy == "semantic" and doc.name.lower().endswith((".md", ".txt"))
+        ):
             sections = [("Document", " ".join(text for _, text in sections))]
         for label, text in sections:
             words = text.split()
-            for start in range(0, len(words), size - overlap):
+            cuts = (
+                semantic_boundaries(words, encode, size)
+                if strategy == "semantic"
+                else {}
+            )
+            start = 0
+            while start < len(words):
                 end = min(start + size, len(words))
+                if cuts and end < len(words):
+                    possible = [
+                        i
+                        for i in range(start + max(overlap + 1, size // 2), end + 1)
+                        if i in cuts
+                    ]
+                    if possible:
+                        end = min(possible, key=cuts.get)
                 part = " ".join(words[start:end])
                 if len(part) > 8000:
                     raise ValueError(
@@ -157,6 +178,7 @@ def split(
                     )
                 if end == len(words):
                     break
+                start = end - overlap
     return chunks
 
 

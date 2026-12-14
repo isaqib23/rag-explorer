@@ -17,11 +17,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from .evaluation import GOLD, Evaluation, evaluate
-from .generation import SYSTEM, generate, model
+from .generation import INSTRUCTION, PERSONAL, SYSTEM, billing, generate, model, verify
 from .index import Config, Index, Search
 from .ingest import MAX_BYTES, read_document
 from .jobs import Jobs
-from .pdf import PDFError
+from .lab import Experiment, draft, experiment, signature
+from .pdf import PDFError, preview
+from .retrieval import passages
 from .storage import SESSION_SECONDS, Storage
 from .webpages import crawl
 
@@ -206,6 +208,8 @@ def describe(request, space, idx):
         reused=idx.reused,
         golden=GOLD,
         groq=model() if os.getenv("GROQ_API_KEY") else None,
+        chat=os.getenv("CHAT_MODEL", "qwen2.5:1.5b"),
+        signature=signature(idx),
         workspace=space,
         spaces=store.spaces(request.state.owner),
         user=request.state.user,
@@ -387,14 +391,49 @@ def query(req: Request, request: Query, revision: str):
     start = time.perf_counter()
     result = idx.rank(request.question, request)
     middle = time.perf_counter()
-    passages = [idx.chunks[i].text for i in result["hits"]]
-    answer, payload = generate(request.question, passages, request.groq)
+    context = passages(idx, result["hits"], request.parent)
+    usage = {"input": 0, "output": 0, "estimated": False}
+    answer, payload = generate(
+        request.question, context, request.groq, request.local, request.mask, usage
+    )
+    generated = bool(context) and (request.groq or request.local)
+    checks = verify(answer, list(payload["passages"].values())) if generated else []
+    notes = []
+    combined = " ".join([request.question, *context])
+    if PERSONAL.search(combined):
+        notes.append(
+            "Possible email or phone number detected. "
+            + ("Masked for generation." if request.mask else "Masking is off.")
+        )
+    if INSTRUCTION.search(combined):
+        notes.append("Possible embedded instruction removed before answering.")
+    if not context:
+        notes.append(
+            "No evidence reached the answer stage. Try a lower minimum or remove filters."
+        )
+    elif not any(result["bm25"][i] > 0 for i in result["hits"]):
+        notes.append("No keyword overlap. Check the meaning of the closest matches.")
+    if any(c["status"] != "Text match" for c in checks):
+        notes.append("Check citations before relying on this answer.")
+    if not generated and context:
+        notes.append("The answer quotes the highest-ranked context.")
+    if not notes:
+        notes.append("Citations have overlapping words. Check the source for meaning.")
     return dict(
         **result,
         request=request,
         answer=answer,
         prompt=payload,
-        system=SYSTEM if request.groq else None,
+        system=SYSTEM if generated else None,
+        checks=checks,
+        notes=notes,
+        usage=usage,
+        cost=billing(usage, request.groq),
+        generator=model()
+        if request.groq
+        else os.getenv("CHAT_MODEL", "qwen2.5:1.5b")
+        if request.local
+        else "Extractive",
         retrieval_ms=round((middle - start) * 1000, 2),
         generation_ms=round((time.perf_counter() - middle) * 1000, 2),
     )
@@ -403,6 +442,46 @@ def query(req: Request, request: Query, revision: str):
 @app.post("/api/evaluate")
 def benchmark(req: Request, request: Evaluation, revision: str):
     return evaluate(resolve(req, revision)[1], request)
+
+
+@app.get("/api/page/{chunk_id}")
+def page(request: Request, chunk_id: int, revision: str):
+    _, idx = resolve(request, revision)
+    if not 0 <= chunk_id < len(idx.chunks):
+        raise HTTPException(404, "Unknown passage.")
+    c = idx.chunks[chunk_id]
+    doc = next(d for d in idx.docs if d.name == c.source)
+    if not doc.pdf or not c.location.startswith("Page "):
+        raise ValueError("Use a PDF with page-aware chunking to see the original.")
+    image, count = preview(
+        doc.pdf, int(c.location.split()[1]), c.text, "OCR" in c.location, c.start
+    )
+    return Response(
+        image, media_type="image/jpeg", headers={"X-Matched-Words": str(count)}
+    )
+
+
+@app.post("/api/drafts")
+def drafts(request: Request, revision: str):
+    return draft(resolve(request, revision)[1])
+
+
+@app.get("/api/experiments")
+def experiments(request: Request):
+    space, _ = resolve(request)
+    return app.state.store.experiments(space)
+
+
+@app.post("/api/experiments")
+def run_experiment(request: Request, revision: str, body: Experiment):
+    space, idx = resolve(request, revision)
+
+    def work(progress):
+        record = experiment(idx, body, progress)
+        latest = app.state.store.experiments(space, record)[0]
+        return {"experiment": latest["id"]}
+
+    return app.state.jobs.submit(space, work)
 
 
 if Path("dist").is_dir():

@@ -78,3 +78,103 @@ def pdf_sections(data: bytes):
             # one at a time and pipes the pixels to Tesseract without temp files.
             if page.get("/Contents") is not None:
                 yield f"Page {n} · OCR", ocr_page(data, n)
+
+
+def preview(data: bytes, page: int, text: str, ocr: bool, start: int):
+    """Render just the cited page. Align normalized tokens to page coordinates."""
+    import csv
+    import re
+    from difflib import SequenceMatcher
+
+    from defusedxml import ElementTree
+    from PIL import Image, ImageDraw
+
+    try:
+        page_args = ["-f", str(page), "-l", str(page)]
+        pixels = subprocess.run(
+            ["pdftoppm", *page_args, "-scale-to", "2400", "-gray", "-singlefile", "-"],
+            input=data,
+            capture_output=True,
+            timeout=30,
+            check=True,
+        ).stdout
+        image = Image.open(io.BytesIO(pixels)).convert("RGB")
+        words = []
+        if ocr:
+            tsv = subprocess.run(
+                [
+                    "tesseract",
+                    "stdin",
+                    "stdout",
+                    "-l",
+                    os.getenv("OCR_LANG", "eng"),
+                    "--dpi",
+                    "220",
+                    "tsv",
+                ],
+                input=pixels,
+                capture_output=True,
+                timeout=60,
+                check=True,
+            ).stdout.decode()
+            for row in csv.DictReader(
+                io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE
+            ):
+                if not row.get("text", "").strip():
+                    continue
+                x, y, w, h = [int(row[k]) for k in ("left", "top", "width", "height")]
+                words.append((row["text"], (x, y, x + w, y + h)))
+        else:
+            xml = subprocess.run(
+                ["pdftotext", *page_args, "-bbox", "-", "-"],
+                input=data,
+                capture_output=True,
+                timeout=30,
+                check=True,
+            ).stdout
+            node = ElementTree.fromstring(xml).find(".//{*}page")
+            sx, sy = (
+                image.width / float(node.get("width")),
+                image.height / float(node.get("height")),
+            )
+            for word in node.findall(".//{*}word"):
+                box = [
+                    float(word.attrib[key]) * scale
+                    for key, scale in zip(
+                        ("xMin", "yMin", "xMax", "yMax"), (sx, sy, sx, sy), strict=True
+                    )
+                ]
+                words.append((word.text or "", box))
+
+        def norm(w):
+            return re.sub(r"\W", "", w.casefold())
+
+        expected = [norm(w) for w in text.split()]
+        actual = [norm(w) for w, _ in words]
+        positions = []
+        if actual[start : start + len(expected)] == expected:
+            positions = list(range(start, start + len(expected)))
+        else:
+            for block in SequenceMatcher(
+                None, expected, actual, autojunk=False
+            ).get_matching_blocks():
+                if block.size >= min(3, len(expected)):
+                    positions.extend(range(block.b, block.b + block.size))
+        draw = ImageDraw.Draw(image, "RGBA")
+        for i in positions:
+            draw.rectangle(words[i][1], fill=(255, 204, 0, 100))
+        image.thumbnail((1250, 1600))
+        result = io.BytesIO()
+        image.save(result, "JPEG", quality=86)
+        return result.getvalue(), len(positions)
+    except (
+        FileNotFoundError,
+        subprocess.SubprocessError,
+        OSError,
+        ValueError,
+        AttributeError,
+        KeyError,
+    ) as exc:
+        raise PDFError(
+            "Could not render this page. Check Poppler and Tesseract."
+        ) from exc

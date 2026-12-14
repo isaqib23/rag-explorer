@@ -12,10 +12,12 @@ import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
 from .ingest import split
+from .retrieval import contextual, retrieve
 
 
 class Config(BaseModel):
-    strategy: Literal["sections", "window"] = "sections"
+    strategy: Literal["sections", "window", "semantic"] = "sections"
+    contextual: bool = False
     size: int = Field(default=64, ge=8, le=256)
     overlap: int = Field(default=12, ge=0)
     model: Literal["all-minilm", "embeddinggemma", "local-tfidf"] = "all-minilm"
@@ -28,6 +30,16 @@ class Config(BaseModel):
 
 
 class Search(BaseModel):
+    path: Literal["direct", "graph", "multi", "corrective", "agent"] = "direct"
+    minimum: float = Field(default=0, ge=0, le=1)
+    tag: str = ""
+    since: str = ""
+    source: str = ""
+    rewrite: bool = False
+    parent: bool = False
+    rerank: bool = False
+    mask: bool = False
+    local: bool = False
     k: int = Field(default=5, ge=1, le=20)
     method: Literal["cosine", "bm25", "hybrid"] = "cosine"
 
@@ -135,12 +147,29 @@ def project(matrix):
 class Index:
     def __init__(self, docs, config, snapshot=None, previous=None, progress=None):
         self.docs, self.config = docs, config
+
+        def sentences(rows):
+            if config.model != "local-tfidf":
+                return normalize(embed(rows, config.model))
+            # Lexical fallback uses the same feature space per sentence.
+            matrix = np.zeros((len(rows), 512), dtype=np.float32)
+            for i, text in enumerate(rows):
+                for term, n in tokens(text).items():
+                    matrix[
+                        i, int(hashlib.sha256(term.encode()).hexdigest(), 16) % 512
+                    ] += n
+            return normalize(matrix)
+
         self.chunks = (
             snapshot[0]
             if snapshot
-            else split(docs, config.size, config.overlap, config.strategy)
+            else split(docs, config.size, config.overlap, config.strategy, sentences)
         )
-        texts = [c.text for c in self.chunks]
+        texts = (
+            contextual(self.chunks)
+            if config.contextual
+            else [c.text for c in self.chunks]
+        )
         self.terms = [tokens(t) for t in texts]
         self.df = Counter(term for row in self.terms for term in row)
         self.lengths = np.array([sum(row.values()) for row in self.terms])
@@ -206,31 +235,4 @@ class Index:
     def rank(self, question, search):
         if not self.chunks:
             raise ValueError("Add documents before querying.")
-        vector = self.encode([question])[0]
-        if vector.shape != self.matrix.shape[1:]:
-            raise ValueError("The embedding dimensions changed. Rebuild the index.")
-        similarity = np.clip(self.matrix @ vector, -1, 1)
-        bm = self.bm25(question)
-        fused = np.zeros(len(bm))
-        for signal in (similarity, bm):
-            # Tied values receive the same rank. Zero matches get no vote.
-            ranks = (
-                len(signal) - np.searchsorted(np.sort(signal), signal, side="right") + 1
-            )
-            fused += (signal > 0) / (60 + ranks)
-
-        signals = {"cosine": similarity, "bm25": bm, "hybrid": fused}
-        rankings = {}
-        for method, scores in signals.items():
-            order = np.argsort(-scores, kind="stable")
-            rankings[method] = [int(i) for i in order[: search.k] if scores[i] > 0]
-        return dict(
-            hits=rankings[search.method],
-            scores=signals[search.method].tolist(),
-            rankings=rankings,
-            cosine=similarity.tolist(),
-            bm25=bm.tolist(),
-            hybrid=fused.tolist(),
-            vector=vector.tolist(),
-            xy=((vector - self.matrix.mean(axis=0)) @ self.axes).tolist(),
-        )
+        return retrieve(self, question, search)

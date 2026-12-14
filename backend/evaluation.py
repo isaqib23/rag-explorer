@@ -3,8 +3,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from .generation import faithfulness, generate
+from .generation import billing, faithfulness, generate
 from .index import Search
+from .retrieval import passages
 
 Phrase = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
@@ -57,7 +58,7 @@ def metrics(hits, relevant, k):
     )
 
 
-def evaluate(index, request):
+def evaluate(index, request, progress=None):
     rows = []
     for case in request.cases:
         relevant = set()
@@ -71,16 +72,27 @@ def evaluate(index, request):
                 )
             relevant |= match
         rows.append(dict(question=case.question, relevant=sorted(relevant)))
-    for row in rows:
+    total_tokens = 0
+    cost = 0
+    for j, row in enumerate(rows):
+        if progress:
+            progress(j)
         question = row["question"]
         hits = index.rank(question, request)["hits"]
-        passages = [index.chunks[i].text for i in hits]
-        answer, _ = generate(question, passages, request.groq)
+        context = passages(index, hits, request.parent)
+        usage = {}
+        answer, payload = generate(
+            question, context, request.groq, request.local, request.mask, usage
+        )
+        total_tokens += usage.get("input", 0) + usage.get("output", 0)
+        cost += billing(usage, request.groq)
         scores = metrics(hits, row["relevant"], request.k)
-        scores["faithfulness"] = faithfulness(answer, passages, request.groq)
+        scores["faithfulness"] = faithfulness(
+            answer, list(payload["passages"].values()), request.groq, request.local
+        )
         row.update(scores=scores, hits=hits, answer=answer)
     aggregate = {}
     for key in rows[0]["scores"]:
         values = [row["scores"][key] for row in rows if row["scores"][key] is not None]
         aggregate[key] = mean(values) if values else None
-    return dict(rows=rows, scores=aggregate)
+    return dict(rows=rows, scores=aggregate, tokens=total_tokens, cost=cost)
