@@ -48,3 +48,52 @@ def test_exact_cosine(monkeypatch):
     )
     idx = Index([read_document("a.json", b"[1,2]")], Config())
     assert idx.rank("q", Search())["cosine"] == pytest.approx([0.8, 0])
+
+
+def test_comparison_matches_individual_runs():
+    idx = Index(
+        [read_document("f.txt", b"spring bloom\n\nbloom\n\nspring buds")],
+        Config(model="local-tfidf"),
+    )
+    result = idx.rank("spring bloom", Search())
+    for method, ids in result["rankings"].items():
+        assert ids == idx.rank("spring bloom", Search(method=method))["hits"]
+    assert result["hybrid"][0] == pytest.approx(2 / 61)
+
+
+def test_window_across_paragraphs():
+    doc = read_document("a.txt", b"one two\n\nthree four five")
+    chunks = split([doc], 3, 1, "window")
+    assert [c.text for c in chunks] == ["one two three", "three four five"]
+
+
+def test_pdf_with_text():
+    import io
+
+    from PyPDF2 import PdfWriter
+    from PyPDF2.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=200, height=200)
+    font = DictionaryObject(
+        {
+            NameObject(k): NameObject(v)
+            for k, v in {
+                "/Type": "/Font",
+                "/Subtype": "/Type1",
+                "/BaseFont": "/Helvetica",
+                "/Encoding": "/WinAnsiEncoding",
+            }.items()
+        }
+    )
+    pdf.pages[0][NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    content = DecodedStreamObject()
+    content.set_data(b"BT /F1 12 Tf 10 100 Td (A sample passage) Tj ET")
+    pdf.pages[0][NameObject("/Contents")] = pdf._add_object(content)
+    output = io.BytesIO()
+    pdf.write(output)
+    assert read_document("a.pdf", output.getvalue()).sections == [
+        ("Page 1", "A sample passage")
+    ]

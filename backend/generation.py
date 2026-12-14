@@ -13,7 +13,7 @@ If evidence is insufficient, say that the sources do not answer the question."""
 
 
 def model():
-    return os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    return os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
 
 def groq(system, payload, structured=False):
@@ -23,13 +23,31 @@ def groq(system, payload, structured=False):
     body = dict(
         model=model(),
         temperature=0,
-        max_completion_tokens=800,
+        max_completion_tokens=2048,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ],
     )
-    if structured:
+    if model().startswith("openai/gpt-oss-"):
+        body["reasoning_effort"] = "low"
+        if structured:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "support_check",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["supported"],
+                        "properties": {
+                            "supported": {"type": "array", "items": {"type": "boolean"}}
+                        },
+                    },
+                },
+            }
+    elif structured:
         body["response_format"] = {"type": "json_object"}
     try:
         response = httpx.post(

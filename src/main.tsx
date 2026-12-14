@@ -46,6 +46,7 @@ import {
 } from "./core";
 import { VectorMap } from "./Map";
 import {
+  Comparison,
   Evaluate,
   History,
   Inspector,
@@ -63,7 +64,7 @@ const tabs = [
 const titles = {
   settings: "Pipeline settings",
   map: "Reading the vector space",
-  retrieval: "Retrieval scores",
+  retrieval: "Compare retrieval methods",
   prompt: "Answer trace",
   help: "Explore the pipeline",
   examples: "Example questions",
@@ -100,6 +101,7 @@ function App() {
   }
   function reset(d: Index) {
     setIndex(d);
+    show(null);
     select(null);
     save([]);
     hover(null);
@@ -312,6 +314,12 @@ function App() {
             </div>
             {!!d.chunks.length ? (
               <div className="dashboard">
+                {run && run.request.question !== q && (
+                  <small className="stale">
+                    Showing results for “{run.request.question}”. Run the edited
+                    query to refresh.
+                  </small>
+                )}
                 <VectorMap
                   idx={d}
                   run={run}
@@ -333,7 +341,7 @@ function App() {
                       {methods[opts.method]}
                     </button>
                   </div>
-                  <div className="hits">
+                  <div className="hits" key={run?.request.question}>
                     {run?.hits.map((id, i) => {
                       const c = d.chunks[id],
                         t = color(d, c.source);
@@ -424,9 +432,6 @@ function App() {
                       </>
                     )}
                   </div>
-                  {run && run.request.question !== q && (
-                    <small>Showing results for “{run.request.question}”</small>
-                  )}
                   <p>
                     {run
                       ? run.answer.split(/(\[\d+\])/).map((s, i) => {
@@ -506,8 +511,8 @@ function App() {
               <p>
                 <b>By source</b> groups points by document using their projected
                 positions within each group. Retrieved chunks form a separate
-                ring ordered by rank around the query. Lines show matches, not
-                distances.
+                ring ordered by rank around the query. Lines connect each match
+                to the question.
               </p>
               <p>
                 <b>PCA 2D</b> projects the vectors onto two high-variance
@@ -562,6 +567,7 @@ function App() {
           )}
           {panel === "retrieval" && (
             <div className="stack">
+              {run && <Comparison idx={d} run={run} open={show} />}
               <p>
                 <b>Cosine similarity</b> ranks by the dot product of normalized
                 vectors. Scores range from −1 to 1.

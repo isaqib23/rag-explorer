@@ -130,25 +130,26 @@ class Index:
             raise ValueError("The embedding dimensions changed. Rebuild the index.")
         similarity = np.clip(self.matrix @ vector, -1, 1)
         bm = self.bm25(question)
-        if search.method == "hybrid":
-            scores = np.zeros(len(bm))
-            for signal in (similarity, bm):
-                # Tie-aware reciprocal rank fusion, with no vote for missing terms.
-                ranks = (
-                    len(signal)
-                    - np.searchsorted(np.sort(signal), signal, side="right")
-                    + 1
-                )
-                scores += (signal > 0) / (60 + ranks)
-        else:
-            scores = bm if search.method == "bm25" else similarity
-        order = np.argsort(-scores, kind="stable")
-        hits = [int(i) for i in order[: search.k] if scores[i] > 0]
+        fused = np.zeros(len(bm))
+        for signal in (similarity, bm):
+            # Tied values receive the same rank. Zero matches get no vote.
+            ranks = (
+                len(signal) - np.searchsorted(np.sort(signal), signal, side="right") + 1
+            )
+            fused += (signal > 0) / (60 + ranks)
+
+        signals = {"cosine": similarity, "bm25": bm, "hybrid": fused}
+        rankings = {}
+        for method, scores in signals.items():
+            order = np.argsort(-scores, kind="stable")
+            rankings[method] = [int(i) for i in order[: search.k] if scores[i] > 0]
         return dict(
-            hits=hits,
-            scores=scores.tolist(),
+            hits=rankings[search.method],
+            scores=signals[search.method].tolist(),
+            rankings=rankings,
             cosine=similarity.tolist(),
             bm25=bm.tolist(),
+            hybrid=fused.tolist(),
             vector=vector.tolist(),
             xy=((vector - self.matrix.mean(axis=0)) @ self.axes).tolist(),
         )

@@ -39,6 +39,8 @@ export type Run = {
   scores: number[];
   cosine: number[];
   bm25: number[];
+  hybrid: number[];
+  rankings: Record<Options["method"], number[]>;
   answer: string;
   vector: number[];
   xy: number[];

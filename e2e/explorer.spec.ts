@@ -19,6 +19,10 @@ test("trace a run from question to a citation and compare golden runs", async ({
   await page.locator(".cite").first().click();
   await expect(page.getByRole("dialog")).toContainText("Ranking signals");
   await button("Close").click();
+  await button("Cosine similarity").click();
+  await page.locator(".compare button").first().click();
+  await expect(page.locator(".heat svg")).toHaveCount(3);
+  await button("Close").click();
   await button("History").click();
   await expect(page.locator(".list-item")).toHaveCount(2);
   await page.locator(".list-item").last().click();
@@ -44,15 +48,13 @@ test("import, re-chunk and search a private collection on mobile", async ({
   await button("Knowledge base").click();
   await page.getByLabel("Replace collection on import").check();
   page.on("dialog", (dialog) => dialog.accept());
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "colors.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from(
-        "The cobalt bird lives in the northern forest and eats wild berries in spring.",
-      ),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "colors.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "The cobalt bird lives in the northern forest and eats wild berries in spring.",
+    ),
+  });
   await expect(page.getByText("Chunks · 1", { exact: true })).toBeVisible();
   await button("Pipeline settings").click();
   await page.getByLabel("Chunk size (words)").fill("8");

@@ -1113,3 +1113,47 @@ textarea {
     --height: clamp(477px, 35vw, 545px);
   }
 }
+.heat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.heat svg {
+  background: #f5f5fb;
+  width: 100%;
+  height: 28px;
+}
+.compare td,
+.compare th {
+  text-align: center;
+  padding: 5px 2px;
+}
+.compare button {
+  width: 100%;
+  padding: 5px;
+  border-radius: 7px;
+  flex-direction: column;
+  gap: 2px;
+}
+.compare .match {
+  background: #efeaff;
+  color: var(--purple);
+}
+.compare i {
+  width: 7px;
+  height: 7px;
+}
+.stale {
+  grid-column: 1/-1;
+  color: #855700;
+  background: #fff6df;
+  border-radius: 8px;
+  padding: 9px 16px;
+}
+mark {
+  background: #e8e0ff;
+  color: #432c97;
+  border-radius: 2px;
+}

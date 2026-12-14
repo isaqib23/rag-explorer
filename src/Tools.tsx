@@ -234,10 +234,41 @@ export function Inspector({
       <small>
         {c.location} · Words {c.start + 1}–{c.end} · {c.end - c.start} words
       </small>
-      <p className="passage">{c.text}</p>
+      <p className="passage">
+        {c.start > 0 && idx.config.overlap > 0 ? (
+          <>
+            <mark>
+              {c.text.split(" ").slice(0, idx.config.overlap).join(" ")}
+            </mark>{" "}
+            {c.text.split(" ").slice(idx.config.overlap).join(" ")}
+          </>
+        ) : (
+          c.text
+        )}
+      </p>
+      {c.start > 0 && idx.config.overlap > 0 && (
+        <small>
+          The highlighted {idx.config.overlap} words also appear at the end of
+          the previous chunk.
+        </small>
+      )}
       {run && (
         <>
           <h3>Ranking signals</h3>
+          {!!vector.length && (
+            <div className="heat">
+              <span>Question</span>
+              <Strip values={run.vector} />
+              <span>Chunk</span>
+              <Strip values={vector} />
+              <span>Product</span>
+              <Strip values={vector.map((n, i) => n * run.vector[i])} />
+            </div>
+          )}
+          <small>
+            Violet marks positive values and orange marks negative ones. Each
+            row scales to its largest absolute value.
+          </small>
           <div className="row wrap">
             <span>Cosine {run.cosine[id].toFixed(4)}</span>
             <span>BM25 {run.bm25[id].toFixed(4)}</span>
@@ -679,5 +710,115 @@ export function History({
       ))}
       {!runs.length && <p>No queries yet. Run a question in the playground.</p>}
     </section>
+  );
+}
+
+function Strip({ values }: { values: number[] }) {
+  const max = Math.max(1e-10, ...values.map(Math.abs));
+  return (
+    <svg
+      viewBox={`0 0 ${values.length} 20`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {values.map((v, i) => (
+        <rect
+          key={i}
+          x={i}
+          y="0"
+          width="1"
+          height="20"
+          fill={v > 0 ? "#5932f7" : "#ef7313"}
+          opacity={Math.sqrt(Math.abs(v) / max)}
+        >
+          <title>
+            #{i + 1} · {v.toFixed(6)}
+          </title>
+        </rect>
+      ))}
+    </svg>
+  );
+}
+
+export function Comparison({
+  idx,
+  run,
+  open,
+}: {
+  idx: Index;
+  run: Run;
+  open: (id: number) => void;
+}) {
+  const keys = Object.keys(methods) as Options["method"][];
+  const [selected, set] = useState<number | null>(null);
+  const ranks = Math.max(...keys.map((k) => run.rankings[k].length));
+  return (
+    <>
+      <p>{run.request.question}</p>
+      <small>
+        Each column ranks the same collection. Hover over a chunk to find it
+        across methods. Click to inspect its scores.
+      </small>
+      <div className="table-scroll">
+        <table className="compare">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Cosine</th>
+              <th>BM25</th>
+              <th>Hybrid</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: ranks }, (_, i) => (
+              <tr key={i}>
+                <td>{i + 1}</td>
+                {keys.map((k) => {
+                  const id = run.rankings[k][i];
+                  return (
+                    <td key={k}>
+                      {id === undefined ? (
+                        "—"
+                      ) : (
+                        <button
+                          className={selected === id ? "match" : ""}
+                          title={idx.chunks[id].source}
+                          onFocus={() => set(id)}
+                          onBlur={() => set(null)}
+                          onMouseEnter={() => set(id)}
+                          onMouseLeave={() => set(null)}
+                          onClick={() => open(id)}
+                        >
+                          <b>
+                            <i
+                              style={{
+                                background: color(idx, idx.chunks[id].source),
+                              }}
+                            />{" "}
+                            #{number(id)}
+                          </b>
+                          <small>
+                            {run[k][id].toFixed(k === "hybrid" ? 4 : 3)}
+                          </small>
+                        </button>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {ranks > 0 && (
+        <p className="passage" style={{ height: 100 }}>
+          {
+            idx.chunks[
+              selected ?? run.hits[0] ?? Object.values(run.rankings).flat()[0]
+            ].text
+          }
+        </p>
+      )}
+    </>
   );
 }

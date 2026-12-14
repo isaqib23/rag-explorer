@@ -69,3 +69,54 @@ def test_judge(monkeypatch):
         "backend.generation.groq", lambda *_: '{"supported":[true,false,true]}'
     )
     assert faithfulness("answer", ["source"], True) == pytest.approx(2 / 3)
+
+
+def test_groq_contract(api, monkeypatch):
+    import json
+
+    import httpx
+
+    client, data = api
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    calls = []
+
+    def completion(url, *, json, headers, timeout):
+        assert url == "https://api.groq.com/openai/v1/chat/completions"
+        assert headers["Authorization"] == "Bearer test-key"
+        calls.append(json)
+        text = (
+            '{"supported":[true,false]}'
+            if "response_format" in json
+            else "One claim. Another. [1]"
+        )
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": text}}]},
+        )
+
+    monkeypatch.setattr("backend.generation.httpx.post", completion)
+    result = client.post(
+        "/api/evaluate",
+        params={"revision": data["revision"]},
+        json={"cases": data["golden"][:1], "groq": True, "k": 2},
+    ).json()
+    assert len(calls) == 2
+    assert len(json.loads(calls[0]["messages"][1]["content"])["passages"]) == 2
+    assert calls[1]["response_format"]["json_schema"]["strict"]
+    assert "test-key" not in str(result)
+    assert result["scores"]["faithfulness"] == 0.5
+
+
+def test_evidence_must_exist(api):
+    client, data = api
+    response = client.post(
+        "/api/evaluate",
+        params={"revision": data["revision"]},
+        json={
+            "cases": [{"question": "Where?", "evidence": ["never in these documents"]}]
+        },
+    )
+    assert response.status_code == 400
+    assert "No chunk contains" in response.json()["detail"]
