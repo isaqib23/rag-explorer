@@ -14,9 +14,12 @@ You'll need Docker Compose. For local AI features, start [Ollama](https://ollama
 ollama pull all-minilm
 ollama pull embeddinggemma
 ollama pull qwen2.5:1.5b
+ollama pull qwen2.5:7b
 ```
 
 The first model embeds documents. The second lets you compare models and rerank results. Qwen handles local answers, question drafts, rewriting, follow-up decisions and claim checks. Without Ollama, a new starter workspace falls back to TF-IDF and you can still use quoted answers in RAG Explorer. Chat needs a running local model for generated answers.
+
+The example environment uses Qwen 2.5 7B for chat and 1.5B as the alternate. Swap `CHAT_MODEL` and `ALTERNATE_CHAT_MODEL` to prefer the smaller model. With no environment file, Compose defaults to the smaller model. Both models must be installed for a full Arena comparison.
 
 For a fresh checkout, copy [.env.example](.env.example) to `.env` and set a private `POSTGRES_PASSWORD` before the first launch. Keep that password with the database volume. Compose uses a development default when it is blank.
 
@@ -35,9 +38,20 @@ On Kiri, use `docker --context kiri compose up --build -d --wait`. Open [RAG Exp
 3. Open a numbered citation or source row to see the passage. For PDFs with page-aware chunks, choose **View original PDF page**. Check figures and conditions against the original, especially when tables span rows or pages.
 4. Choose **Inspect in RAG Explorer** to see the original result, its search scores and **Explain this answer**. Running the query again uses Playground settings without chat history. Return to **Ask Documents** to continue your conversation.
 
-**New chat** clears the current conversation and keeps your documents. Switching the source, changing the index, changing workspaces or reloading also resets the chat. Conversations live in tab memory. Results you inspect remain in the Explorer's in-tab history until it resets.
+**Saved chats** lets you resume or delete a conversation. Each submitted chat turn saves the question, response, retrieved context and search trace in your workspace. **New chat** leaves earlier conversations in Saved chats. If you rebuild the index, earlier conversations become read-only so a citation cannot silently open a different passage. Removing a document leaves any saved chats and experiment results that refer to it. Delete chats separately when needed. The Playground's short run history stays in the current tab.
 
-Chat combines keyword and vector search over the selected files. It uses a separate local answer prompt, even when the Playground uses Groq. It checks cited passage numbers and figures against the supplied text. English coverage questions get an additional check for nearby payment or exclusion language. If only definitions are found, chat can show **More evidence needed** and the closest passages. These checks can miss qualifications or misread a table. A missing answer does not establish that a benefit is excluded.
+### Reading and comparing files
+
+- Select one PDF and choose **Read PDF**. Turn pages beside your conversation or open a citation and choose **Read beside chat**. Click the page to enlarge it.
+- Select a document and choose **Summarize** for an overview with citations. This samples up to 12 passages spread across the file, favoring dates and key terms. Check the full document for omissions.
+- Use **Compare documents** to ask the same question of two files. Leave the question blank to compare summaries. Each side searches only its chosen file. Comparisons are temporary. **Print / PDF** uses the browser print dialog for the current conversation.
+- The importer pairs table values with their column headers in supported PDFs and Office files. For older PDFs, open **RAG Explorer → Knowledge base → Refresh PDF tables**. This rebuilds the index using the original saved PDFs and archives earlier chats. Import older Office files again to use the new parser.
+
+![Comparing two synthetic benefits tables, with separate citations for each](docs/compare-documents.png)
+
+Ruled tables work best. Borderless grids, merged cells and scanned tables may lose row boundaries. Scans still use OCR. Review the original page when the layout matters. For an explicit coverage percentage in a matching row, chat can quote the coverage column directly. A copay alone never supplies that percentage.
+
+Chat combines keyword and vector search over the selected files. It uses a separate local answer prompt, even when the Playground uses Groq. It checks cited passage numbers and figures against the supplied text. English coverage questions get an additional check for nearby payment or exclusion language. If only definitions are found, chat can show **More evidence needed** and the closest passages. A second local call checks each generated point against its cited passage. The UI separates potentially unsupported claims and labels any incomplete review. These checks can miss qualifications or misread a table. A missing answer does not establish that a benefit is excluded.
 
 ## Five minutes in the Playground
 
@@ -53,6 +67,16 @@ Open [RAG Explorer](http://127.0.0.1:8792/#explorer) and choose **Playground**.
 6. In **Evaluation**, run the starter questions. Compare three embedding models or find a chunk size and overlap. Select a result, check individual misses, then apply its settings to the Playground.
 
 ![Evaluation with six chunking trials, the prior run and question-level metrics](docs/evaluation.png)
+
+## Workbench
+
+Open **RAG Explorer → Workbench**. All three tools use the selected workspace. Choose a single source to narrow the search.
+
+- **Model Arena** runs the same document question with both configured local models. Compare answers, citations, generation tokens and elapsed time. Loading a model can affect timing. The verification step is included in elapsed time.
+- **Pipeline builder** lets you click or drag optional steps onto the pipeline. Steps are placed in execution order. Choose a search strategy, ranking method, result count and answer mode. Replay a recent question to compare the original answer and retrieved passages with the new result. Inspect a run to open it in the Playground.
+- **Knowledge graph** shows up to 60 detected names and terms. Choose a concept and click one of its strongest connections to read the passages that mention both. Names are identified with text patterns and links count co-mentions.
+
+![Knowledge graph with a selected link and the passages supporting it](docs/knowledge-graph.png)
 
 ## Bring your own sources
 
@@ -102,7 +126,9 @@ Write up to 50 questions, import JSON, or ask the local model to draft examples.
 
 Scores average across questions. Faithfulness excludes answers without judgeable claims. A quote can be irrelevant and model judgments can be wrong. Verify important claims against the original. Changing chunk boundaries can change the number of labeled chunks.
 
-Trials run on temporary indexes. The star marks the highest mean of MRR, precision and recall among the tested settings. Check speed, estimated cost and individual answers before applying a recommendation. The prior row uses the first trial of the previous run with identical documents and labels. A drop in a question's reciprocal rank triggers a regression flag.
+Trials run on temporary indexes. For chunk and model comparisons the star marks the highest mean of MRR, precision and recall. **Optimize retrieval** tests cosine, BM25 and hybrid ranking at K = 3 and 6. Quality uses this same mean. Balanced weights quality at 75%, speed at 15% and cost at 10%. Speed and cost modes weight the chosen factor and quality equally. Time and cost scores use one minus the ratio to the largest measured value in the run. Local model costs are recorded as zero, so cost has no effect on their ranking. The recommended trial is selected initially. Choose any other trial to inspect or apply it instead. Check speed, estimated cost and individual answers before applying a recommendation. The prior row uses the first trial of the previous run with identical documents and labels. A drop in a question's reciprocal rank triggers a regression flag.
+
+Expand a question to see an example of missed evidence and whether its rank, filter or similarity cutoff kept it out. The history chart compares the first trial of up to eight runs on the same documents and questions.
 
 Saved experiments keep questions, settings, results and a document fingerprint. You can reload a run or export it. Old document versions are not archived. When the fingerprint changes, the UI warns you before you compare results.
 
@@ -162,6 +188,8 @@ On the starter set with all-minilm, 64-word sections, 12-word overlap and five r
 | File and web imports | [ingest.py](backend/ingest.py), [pdf.py](backend/pdf.py), [webpages.py](backend/webpages.py) |
 | Persistence and jobs | [storage.py](backend/storage.py), [jobs.py](backend/jobs.py), [main.py](backend/main.py) |
 | Embeddings and search | [index.py](backend/index.py), [retrieval.py](backend/retrieval.py) |
+| Workbench | [Workbench.tsx](src/Workbench.tsx), [knowledge.py](backend/knowledge.py) |
+| Reading and table extraction | [Reading.tsx](src/Reading.tsx), [tables.py](backend/tables.py) |
 | Local document chat | [Ask.tsx](src/Ask.tsx), [assistant.py](backend/assistant.py) |
 | Answers and experiments | [generation.py](backend/generation.py), [evaluation.py](backend/evaluation.py), [lab.py](backend/lab.py) |
 | Interactive views | [main.tsx](src/main.tsx), [Guide.tsx](src/Guide.tsx), [Map.tsx](src/Map.tsx), [Tools.tsx](src/Tools.tsx), [Lab.tsx](src/Lab.tsx) |
