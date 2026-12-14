@@ -47,6 +47,7 @@ import {
   type Options,
   type Run,
 } from "./core";
+import { Workbench } from "./Workbench";
 import { Ask } from "./Ask";
 import { Evaluate } from "./Lab";
 import { Account, Workspace, Hint, Trace } from "./Guide";
@@ -66,6 +67,7 @@ const tabs = [
   ["Knowledge base", Database],
   ["Evaluation", Activity],
   ["History", HistoryIcon],
+  ["Workbench", Network],
 ] as const;
 const titles = {
   account: "Local account",
@@ -87,6 +89,7 @@ const steps = [
   "Inspect the context, time, cost and evidence behind the answer.",
 ];
 function App() {
+  const [visited, visit] = useState(false);
   const [expert, mode] = useState(location.hash === "#explorer");
   const [initialSource, scope] = useState("");
   useEffect(() => {
@@ -305,7 +308,10 @@ function App() {
             {tabs.map(([title, Icon], i) => (
               <button
                 key={title}
-                onClick={() => go(i)}
+                onClick={() => {
+                  if (i === 4) visit(true);
+                  go(i);
+                }}
                 className={i === page ? "active" : ""}
               >
                 <Icon />
@@ -659,6 +665,24 @@ function App() {
               }}
             />
           </div>
+          <div hidden={page !== 4}>
+            {(page === 4 || visited) && (
+              <Workbench
+                key={d.revision}
+                idx={d}
+                question={q}
+                runs={runs}
+                open={show}
+                inspect={(r) => {
+                  restore(r);
+                  save((old) => [
+                    r,
+                    ...old.filter((x) => x !== r).slice(0, 19),
+                  ]);
+                }}
+              />
+            )}
+          </div>
           {page === 3 && <History runs={runs} restore={restore} />}
         </div>
       </main>
@@ -691,7 +715,7 @@ function App() {
             </>
           )}
           {typeof panel === "number" && (
-            <Inspector idx={d} id={panel} run={run} />
+            <Inspector idx={d} id={panel} run={page === 4 ? null : run} />
           )}
           {panel === "examples" &&
             d.golden.map((g) => (

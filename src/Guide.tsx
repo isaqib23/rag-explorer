@@ -542,7 +542,17 @@ export function Trace({
                 )}
                 {c.status} · {Math.round(c.overlap * 100)}% word overlap
               </b>
-              <p>{c.claim}</p>
+              <p>
+                {(
+                  judged[i]
+                    ? judged[i].verdict !== "Likely supported"
+                    : c.status !== "Text match"
+                ) ? (
+                  <mark className="claim-review">{c.claim}</mark>
+                ) : (
+                  c.claim
+                )}
+              </p>
               {judged[i] && (
                 <b
                   className={

@@ -86,7 +86,7 @@ def pdf_sections(data: bytes):
                 yield f"Page {n} · OCR", ocr_page(data, n)
 
 
-def preview(data: bytes, page: int, text: str, ocr: bool, start: int):
+def preview(data: bytes, page: int, text: str, ocr: bool, start: int, table=False):
     """Render just the cited page. Align normalized tokens to page coordinates."""
     import csv
     import re
@@ -155,6 +155,9 @@ def preview(data: bytes, page: int, text: str, ocr: bool, start: int):
         def norm(w):
             return re.sub(r"\W", "", w.casefold())
 
+        # Column headings are repeated in indexed rows but only printed once.
+        if table and " | " in text:
+            text = " ".join(field.split(": ", 1)[-1] for field in text.split(" | "))
         expected = [norm(w) for w in text.split()]
         actual = [norm(w) for w, _ in words]
         positions = []

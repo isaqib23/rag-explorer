@@ -34,6 +34,7 @@ from .generation import (
 from .index import Config, Index, Search
 from .ingest import MAX_BYTES, read_document
 from .jobs import Jobs
+from .knowledge import graph_data
 from .lab import Experiment, draft, experiment, signature
 from .pdf import PDFError, preview
 from .retrieval import passages
@@ -565,11 +566,21 @@ def page(request: Request, chunk_id: int, revision: str):
     if not doc.pdf or not c.location.startswith("Page "):
         raise ValueError("Use a PDF with page-aware chunking to see the original.")
     image, count = preview(
-        doc.pdf, int(c.location.split()[1]), c.text, "OCR" in c.location, c.start
+        doc.pdf,
+        int(c.location.split()[1]),
+        c.text,
+        "OCR" in c.location,
+        c.start,
+        table=" · Table " in c.location,
     )
     return Response(
         image, media_type="image/jpeg", headers={"X-Matched-Words": str(count)}
     )
+
+
+@app.post("/api/graph")
+def graph(request: Request, revision: str, body: Search):
+    return graph_data(resolve(request, revision)[1], body.source)
 
 
 @app.post("/api/drafts")

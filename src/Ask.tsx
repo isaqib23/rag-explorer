@@ -43,7 +43,7 @@ export type Reply = Run & {
   state: "answered" | "unknown" | "unavailable";
 };
 
-function Answer({
+export function Answer({
   idx,
   reply,
   inspect,

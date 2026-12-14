@@ -105,3 +105,35 @@ def test_audit_is_limited_to_cited_passages(monkeypatch):
         "Possible unsupported claim",
         "Missing valid evidence",
     ]
+
+
+def test_graph_provenance_and_filter():
+    from backend.knowledge import graph_data
+
+    idx = Index(
+        [
+            read_document("a.md", b"Alice Rao joined North Coast Ltd in Dubai."),
+            read_document("b.md", b"Sam Lee sailed with Alice Rao."),
+        ],
+        Config(model="local-tfidf"),
+    )
+    graph = graph_data(idx, "a.md")
+    labels = [n["label"] for n in graph["nodes"]]
+    assert "Alice Rao" in labels and "Sam Lee" not in labels
+    assert any(
+        set([labels[e["a"]], labels[e["b"]]]) == {"Alice Rao", "North Coast Ltd"}
+        and e["hits"] == [0]
+        for e in graph["edges"]
+    )
+
+
+def test_optimizer_and_debugger():
+    idx = build(sample(), Config(model="local-tfidf"))
+    body = Experiment(
+        evaluation=Evaluation(cases=GOLD), variants=[idx.config], optimize="balanced"
+    )
+    trials = experiment(idx, body, lambda *_: None)["trials"]
+    assert len(trials) == 6
+    assert len({(t["method"], t["k"]) for t in trials}) == 6
+    assert all(0 <= t["objective"] <= 1 for t in trials)
+    assert any("miss" in row for t in trials for row in t["rows"])

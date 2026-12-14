@@ -28,6 +28,8 @@ import { Hint } from "./Guide";
 type Trial = Report & {
   config: Config;
   objective: number;
+  method?: Options["method"];
+  k?: number;
   chunks: number;
   tokens: number;
   judge_tokens?: number;
@@ -39,6 +41,7 @@ type Trial = Report & {
 type Setup = {
   name: string;
   variants: Config[];
+  optimize?: string;
   evaluation: Options & { cases: Gold[] };
 };
 type RecordItem = {
@@ -89,9 +92,9 @@ function trialName(r: RecordItem, i: number) {
     " · " +
     new Date(r.created).toLocaleString() +
     " · " +
-    r.setup.evaluation.method +
-    " @" +
-    r.setup.evaluation.k +
+    (r.setup.optimize && r.setup.optimize !== "off"
+      ? "Optimize · " + r.setup.optimize
+      : r.setup.evaluation.method + " @" + r.setup.evaluation.k) +
     " · v" +
     i
   );
@@ -118,6 +121,7 @@ export function Evaluate({
   const [history, save] = useState<RecordItem[]>([]);
   const [name, title] = useState("Baseline");
   const [mode, choose] = useState("single");
+  const [goal, priority] = useState("balanced");
   const [custom, variants] = useState<Config[]>([]);
   const [id, pick] = useState("");
   const [error, fail] = useState("");
@@ -125,10 +129,10 @@ export function Evaluate({
   const [reviewed, review] = useState(true);
   const [json, raw] = useState("");
   const [tab, view] = useState(0);
-  const [chosen, select] = useState(0);
+  const [manual, select] = useState<number>();
   const active = history.find((h) => h.id === id) ?? history[0];
   const setup = active?.setup.evaluation;
-  const selected = active?.trials[chosen] ?? active?.trials[0];
+
   const previous = history
     .slice(history.findIndex((h) => h.id === active?.id) + 1)
     .find(
@@ -167,6 +171,7 @@ export function Evaluate({
   const unique = configs.filter(
     (v, i, a) => a.findIndex((x) => description(v) === description(x)) === i,
   );
+  const trialCount = mode === "optimize" ? 6 : unique.length;
   async function load() {
     const archive = await api<RecordItem[]>("experiments");
     save(archive);
@@ -196,7 +201,7 @@ export function Evaluate({
       o.groq &&
       !confirm(
         "Send questions and passages to Groq for generation and judging? Up to " +
-          2 * cases.length * unique.length +
+          2 * cases.length * trialCount +
           " requests.",
       )
     )
@@ -210,13 +215,14 @@ export function Evaluate({
         {
           name: name.trim() || "Trial",
           variants: unique,
+          optimize: mode === "optimize" ? goal : "off",
           evaluation: { ...o, cases },
         },
         wait,
       );
       await load();
       pick(result.experiment!);
-      select(0);
+      select(undefined);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -243,7 +249,10 @@ export function Evaluate({
     set(options);
     title(r.name);
     variants(r.setup.variants);
-    choose("custom");
+    if (r.setup.optimize && r.setup.optimize !== "off") {
+      choose("optimize");
+      priority(r.setup.optimize);
+    } else choose("custom");
     review(true);
     view(0);
     fail("");
@@ -255,6 +264,19 @@ export function Evaluate({
   const best = active?.trials
     .filter((t) => !t.error)
     .sort((a, b) => b.objective - a.objective)[0];
+  const chosen = manual ?? (best ? active.trials.indexOf(best) : 0);
+  const selected = active?.trials[chosen] ?? active?.trials[0];
+  const optimized = active?.setup.optimize && active.setup.optimize !== "off";
+  const timeline = history
+    .filter(
+      (h) =>
+        h.signature === active?.signature &&
+        JSON.stringify(h.setup.evaluation.cases) ===
+          JSON.stringify(setup?.cases) &&
+        !h.trials[0]?.error,
+    )
+    .slice(0, 8)
+    .reverse();
   return (
     <div className="library lab">
       <section className="card pad stack">
@@ -404,6 +426,7 @@ export function Evaluate({
         <label>
           Compare
           <select value={mode} onChange={(e) => choose(e.target.value)}>
+            <option value="optimize">Optimize retrieval</option>
             <option value="single">Current index</option>
             <option value="models">Three embedding models</option>
             <option value="tune">Find chunk size & overlap</option>
@@ -412,6 +435,26 @@ export function Evaluate({
             )}
           </select>
         </label>
+        {mode === "optimize" && (
+          <>
+            <label>
+              Optimize for
+              <select value={goal} onChange={(e) => priority(e.target.value)}>
+                <option value="balanced">Balanced</option>
+                <option value="quality">Quality</option>
+                <option value="speed">Speed</option>
+                <option value="cost">Cost</option>
+              </select>
+            </label>
+            <small>
+              Tests cosine, BM25 and hybrid at K = 3 and 6, overriding the
+              method and K below. The index stays unchanged. Balanced gives
+              quality 75%, speed 15% and cost 10%. Speed and cost modes split
+              weight evenly with quality. Time and cost are relative to the
+              highest value in these trials.
+            </small>
+          </>
+        )}
         <OptionsForm opts={o} set={set} idx={idx} />
         <button
           className="primary"
@@ -422,7 +465,7 @@ export function Evaluate({
           Run evaluation
         </button>
         <small>
-          {unique.length} configurations × {cases.length} questions · saves
+          {trialCount} configurations × {cases.length} questions · saves
           automatically
         </small>
         {busy && <span role="status">{busy}</span>}
@@ -468,7 +511,7 @@ export function Evaluate({
                 value={active.id}
                 onChange={(e) => {
                   pick(e.target.value);
-                  select(0);
+                  select(undefined);
                 }}
               >
                 {history.map((h, i) => (
@@ -494,12 +537,20 @@ export function Evaluate({
                       ? "Best tested settings"
                       : "Tested settings"}
                   </h3>
-                  <p>{description(best.config)}</p>
+                  <p>
+                    {optimized && (
+                      <b>
+                        {best.method} · Top {best.k} · {active.setup.optimize}{" "}
+                        ·{" "}
+                      </b>
+                    )}
+                    {description(best.config)}
+                  </p>
                   <small>
-                    Recommendations average MRR, recall and precision. The prior
-                    row shows the first trial of the last run with the same
-                    documents and questions. A lower rank for the first correct
-                    result counts as a regression.
+                    The quality score averages MRR, recall and precision. The
+                    prior row shows the first trial of the last run with the
+                    same documents and questions. A lower rank for the first
+                    correct result counts as a regression.
                   </small>
                 </>
               )}
@@ -528,17 +579,19 @@ export function Evaluate({
                         <td>
                           <button className="link" onClick={() => select(i)}>
                             #{i + 1}{" "}
-                            {active.trials.length > 1 &&
-                            active.trials.every(
-                              (candidate) =>
-                                candidate.config.model === t.config.model,
-                            )
-                              ? t.config.strategy +
-                                " " +
-                                t.config.size +
-                                "/" +
-                                t.config.overlap
-                              : modelName(t.config.model)}{" "}
+                            {optimized
+                              ? t.method + " @" + t.k
+                              : active.trials.length > 1 &&
+                                  active.trials.every(
+                                    (candidate) =>
+                                      candidate.config.model === t.config.model,
+                                  )
+                                ? t.config.strategy +
+                                  " " +
+                                  t.config.size +
+                                  "/" +
+                                  t.config.overlap
+                                : modelName(t.config.model)}{" "}
                             {t === best && active.trials.length > 1 ? "★" : ""}
                           </button>
                         </td>
@@ -557,8 +610,10 @@ export function Evaluate({
                     {previous && (
                       <tr>
                         <td>
-                          {previous.setup.evaluation.method} @
-                          {previous.setup.evaluation.k} (prior)
+                          {previous.trials[0].method ??
+                            previous.setup.evaluation.method}{" "}
+                          @{previous.trials[0].k ?? previous.setup.evaluation.k}{" "}
+                          (prior)
                         </td>
                         {keys.map((k) => (
                           <td key={k}>
@@ -574,7 +629,9 @@ export function Evaluate({
               {selected && (
                 <>
                   <b>
-                    Trial {chosen + 1} · {description(selected.config)}
+                    Trial {chosen + 1} ·{" "}
+                    {optimized && selected.method + " @" + selected.k + " · "}
+                    {description(selected.config)}
                   </b>
                   {selected.error ? (
                     <p role="alert">{selected.error}</p>
@@ -597,7 +654,11 @@ export function Evaluate({
                         onClick={() => {
                           const { cases: _, ...options } =
                             active.setup.evaluation;
-                          apply(selected.config, options);
+                          apply(selected.config, {
+                            ...options,
+                            method: selected.method ?? options.method,
+                            k: selected.k ?? options.k,
+                          });
                         }}
                       >
                         <Save />
@@ -610,6 +671,42 @@ export function Evaluate({
             </section>
             {selected && !selected.error && (
               <section className="card pad stack">
+                {timeline.length > 1 && (
+                  <>
+                    <h2>Evaluation history</h2>
+                    <small>
+                      First trial of each run with the same documents and
+                      labels, oldest first. Bars show MRR.
+                    </small>
+                    <div className="trends">
+                      {timeline.map((h) => (
+                        <button
+                          className="trend"
+                          key={h.id}
+                          onClick={() => {
+                            pick(h.id);
+                            select(undefined);
+                          }}
+                        >
+                          <span>
+                            {h.name} ·{" "}
+                            {h.trials[0].method || h.setup.evaluation.method}
+                          </span>
+                          <span>
+                            <i
+                              style={{
+                                width:
+                                  100 * (h.trials[0].scores.mrr || 0) + "%",
+                              }}
+                            />
+                          </span>
+                          <b>{display("mrr", h.trials[0].scores.mrr)}</b>
+                          <small>{time(h.trials[0].query_ms)}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <h2>Question breakdown</h2>
                 {selected.rows.map((r, i) => {
                   const past = previous?.trials[0]?.rows[i]?.scores.mrr;
@@ -623,6 +720,16 @@ export function Evaluate({
                         )}
                       </summary>
                       <p>{r.answer}</p>
+                      {r.miss && (
+                        <div className="flagged">
+                          <b>
+                            Missed evidence · {r.miss.source} ·{" "}
+                            {r.miss.location}
+                          </b>
+                          <p>{r.miss.reason}</p>
+                          <p>{r.miss.text}</p>
+                        </div>
+                      )}
                       <small>
                         {r.scores.hit ? "Evidence found" : "Retrieval miss"} ·
                         Relevant{" "}

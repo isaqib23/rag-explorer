@@ -79,7 +79,37 @@ def evaluate(index, request, progress=None):
         if progress:
             progress(j)
         question = row["question"]
-        hits = index.rank(question, request)["hits"]
+        result = index.rank(question, request)
+        hits = result["hits"]
+        missing = set(row["relevant"]) - set(hits)
+        if missing:
+            best = max(missing, key=lambda i: result["scores"][i])
+            score = result["scores"][best]
+            chunk = index.chunks[best]
+            doc = next(d for d in index.docs if d.name == chunk.source)
+            if (
+                (request.source and request.source != chunk.source)
+                or (request.since and doc.added < request.since)
+                or (request.tag and doc.tag != request.tag)
+            ):
+                reason = "This passage was outside the source, date or tag filters."
+            elif request.minimum and result["cosine"][best] < request.minimum:
+                reason = "The minimum cosine threshold excluded this passage."
+            elif score > 0:
+                rank = 1 + sum(
+                    v > score or (v == score and i < best)
+                    for i, v in enumerate(result["scores"])
+                )
+                reason = f"Ranked {rank}, below the top {request.k}. Try increasing K or changing the ranking method."
+            else:
+                reason = "No positive score. Try a different search method or rephrase the question."
+            row["miss"] = dict(
+                id=best,
+                source=chunk.source,
+                location=chunk.location,
+                text=chunk.text[:500],
+                reason=reason,
+            )
         context = passages(index, hits, request.parent)
         usage = {}
         answer, payload = generate(

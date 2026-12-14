@@ -89,6 +89,13 @@ export type Report = {
     scores: Scores;
     question: string;
     relevant: number[];
+    miss?: {
+      id: number;
+      source: string;
+      location: string;
+      text: string;
+      reason: string;
+    };
     hits: number[];
     answer: string;
   }[];

@@ -241,3 +241,46 @@ test("resume, continue and delete a saved chat without deleting its source", asy
   await expect(page.locator(".reading")).toHaveCount(0);
   await expect(page.locator(".scope-display")).toHaveText("terms.txt");
 });
+
+test("build and replay a pipeline, then trace graph evidence", async ({
+  page,
+}) => {
+  await page.goto("/#explorer");
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(page.locator(".hit").first()).toBeVisible();
+  await btn("Workbench").click();
+  await btn("Pipeline builder").click();
+  await page.getByLabel("Replay a recent query").selectOption("0");
+  await page
+    .locator(".blocks button")
+    .filter({ hasText: "Graph search" })
+    .dragTo(page.locator(".chain"));
+  await expect(page.locator(".chain")).toContainText("Graph search");
+  await btn("Run pipeline").click();
+  await expect(page.locator(".workbench .pair")).toContainText("New pipeline");
+  await expect(page.locator(".workbench .pair")).toContainText("Original");
+  await btn("Knowledge graph").click();
+  await page.locator(".concept:not(.center)").first().click();
+  await page.locator(".connections .list-item").first().click();
+  await expect(page.getByRole("dialog")).toContainText("Words");
+  await btn("Close").click();
+  await page.setViewportSize({ width: 375, height: 830 });
+  expect(await page.locator("body").evaluate((b) => b.scrollWidth)).toBe(375);
+});
+
+test("apply a measured method and result count to the playground", async ({
+  page,
+}) => {
+  await page.goto("/#explorer");
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await btn("Evaluation").click();
+  await page
+    .getByRole("combobox", { name: "Compare", exact: true })
+    .selectOption("optimize");
+  await btn("Run evaluation").click();
+  await expect(page.locator(".lab tbody tr")).toHaveCount(6);
+  await page.locator(".lab tbody tr").last().locator("button").click();
+  await btn("Use these settings in Playground").click();
+  await expect(page.locator(".stage").nth(3)).toContainText("Top 6");
+  await expect(page.locator(".stage").nth(3)).toContainText("Hybrid");
+});
