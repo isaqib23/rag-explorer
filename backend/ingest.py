@@ -1,0 +1,136 @@
+"""Read local files into named, independently chunked sections."""
+
+import csv
+import io
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from PyPDF2 import PdfReader
+
+MAX_BYTES = 10 * 1024**2
+MAX_CHARS = 2_000_000
+MAX_CHUNKS = 3000
+
+
+@dataclass(frozen=True)
+class Document:
+    name: str
+    sections: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class Chunk:
+    id: int
+    source: str
+    location: str
+    text: str
+    start: int
+    end: int
+
+
+def sqlite_sections(data):
+    # A snapshot in RAM, with no filesystem path or user-supplied SQL.
+    db = sqlite3.connect(":memory:")
+    try:
+        db.deserialize(data)
+        db.execute("pragma trusted_schema=off")
+        db.execute("pragma query_only=on")
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_CHARS)
+        tables = db.execute("pragma main.table_list").fetchall()
+        for _, table, kind, *_ in tables:
+            if kind != "table" or table.startswith("sqlite_"):
+                continue
+            quoted = table.replace('"', '""')
+            rows = db.execute(f'select * from "{quoted}"')
+            for n, row in enumerate(rows, 1):
+                fields = [
+                    f"{col[0]}: {v}"
+                    for col, v in zip(rows.description, row)
+                    if v is not None and not isinstance(v, bytes)
+                ]
+                yield f"{table} · row {n}", " | ".join(fields)
+    finally:
+        db.close()
+
+
+def sections(ext, data):
+    if ext == ".pdf":
+        pdf = PdfReader(io.BytesIO(data))
+        for n, page in enumerate(pdf.pages, 1):
+            yield f"Page {n}", page.extract_text() or ""
+    elif ext in {".db", ".sqlite", ".sqlite3"}:
+        yield from sqlite_sections(data)
+    elif ext in {".txt", ".md", ".csv", ".json", ".jsonl"}:
+        text = data.decode("utf-8-sig")
+        if ext == ".csv":
+            for n, row in enumerate(csv.DictReader(io.StringIO(text)), 1):
+                yield f"Row {n}", " | ".join(f"{k}: {v}" for k, v in row.items() if v)
+        elif ext in {".json", ".jsonl"}:
+            if ext == ".jsonl":
+                rows = (json.loads(line) for line in text.splitlines() if line.strip())
+            else:
+                parsed = json.loads(text)
+                rows = parsed if isinstance(parsed, list) else [parsed]
+            for n, row in enumerate(rows, 1):
+                yield f"Record {n}", json.dumps(row, ensure_ascii=False)
+        else:
+            for n, part in enumerate(re.split(r"\n\s*\n", text), 1):
+                yield f"Section {n}", part
+    else:
+        raise ValueError("Use PDF, TXT, MD, CSV, JSON, JSONL or SQLite files.")
+
+
+def read_document(name: str, data: bytes) -> Document:
+    if len(data) > MAX_BYTES:
+        raise ValueError("Each file must be 10 MiB or smaller.")
+    name = Path(name.replace("\\", "/")).name
+    parts = []
+    total = 0
+    try:
+        for label, text in sections(Path(name).suffix.lower(), data):
+            if not text.strip():
+                continue
+            total += len(text)
+            if total > MAX_CHARS or len(parts) >= MAX_CHUNKS:
+                raise OverflowError
+            parts.append((label, text.strip()))
+    except OverflowError:
+        raise ValueError(
+            "Reduce the file to 2 million characters and 3,000 sections."
+        ) from None
+    except Exception as exc:
+        raise ValueError(
+            f"Cannot parse {name}. Check the format, encoding or encryption."
+        ) from exc
+    if not parts:
+        raise ValueError(f"No readable text in {name}. Scanned pages need OCR.")
+    return Document(name, parts)
+
+
+def split(docs: list[Document], size: int, overlap: int) -> list[Chunk]:
+    if not 0 <= overlap < size:
+        raise ValueError("Overlap must be smaller than chunk size.")
+    chunks = []
+    if sum(len(t) for d in docs for _, t in d.sections) > MAX_CHARS:
+        raise ValueError("This workspace holds at most 2 million characters.")
+    for doc in docs:
+        for label, text in doc.sections:
+            words = text.split()
+            for start in range(0, len(words), size - overlap):
+                end = min(start + size, len(words))
+                part = " ".join(words[start:end])
+                if len(part) > 8000:
+                    raise ValueError(
+                        "A chunk exceeds 8,000 characters. Split long fields first."
+                    )
+                chunks.append(Chunk(len(chunks), doc.name, label, part, start, end))
+                if len(chunks) > MAX_CHUNKS:
+                    raise ValueError(
+                        "Over 3,000 chunks. Increase size or reduce the collection."
+                    )
+                if end == len(words):
+                    break
+    return chunks

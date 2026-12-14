@@ -1,0 +1,153 @@
+"""Small exact index. All ranking signals remain available for inspection."""
+
+import hashlib
+import os
+import re
+from collections import Counter
+from typing import Literal
+
+import httpx
+import numpy as np
+from pydantic import BaseModel, Field, model_validator
+
+from .ingest import split
+
+
+class Config(BaseModel):
+    size: int = Field(default=64, ge=8, le=256)
+    overlap: int = Field(default=12, ge=0)
+    model: Literal["all-minilm", "embeddinggemma", "local-tfidf"] = "all-minilm"
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.overlap >= self.size:
+            raise ValueError("Overlap must be smaller than chunk size.")
+        return self
+
+
+class Search(BaseModel):
+    k: int = Field(default=5, ge=1, le=20)
+    method: Literal["cosine", "bm25", "hybrid"] = "cosine"
+
+
+def embed(texts, model):
+    endpoint = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+    vectors = []
+    try:
+        with httpx.Client(timeout=60, trust_env=False) as client:
+            for i in range(0, len(texts), 32):
+                batch = texts[i : i + 32]
+                r = client.post(
+                    endpoint + "/api/embed",
+                    json={"model": model, "input": batch, "truncate": False},
+                )
+                r.raise_for_status()
+                values = r.json()["embeddings"]
+                if len(values) != len(batch):
+                    raise ValueError
+                vectors.extend(values)
+        matrix = np.asarray(vectors, dtype=np.float32)
+        if matrix.ndim != 2 or not np.isfinite(matrix).all() or not matrix.shape[1]:
+            raise ValueError
+        return matrix
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(
+            f"Ollama could not embed this text. Check ollama serve, run ollama pull {model}, or try shorter chunks."
+        ) from exc
+
+
+STOP = set(
+    "a an are as at be by can do does for from how in is it of on or that the this to what when where which why with".split()
+)
+
+
+def tokens(text):
+    return Counter(t for t in re.findall(r"\w+", text.casefold()) if t not in STOP)
+
+
+def normalize(matrix):
+    return matrix / np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-12)
+
+
+def project(matrix):
+    # Two principal directions via deterministic subspace iteration.
+    x = matrix - matrix.mean(axis=0)
+    axes = np.random.default_rng(42).normal(size=(x.shape[1], 2)).astype(np.float32)
+    for _ in range(18):
+        axes = np.linalg.qr(x.T @ (x @ axes))[0]
+    xy = x @ axes
+    return xy, axes
+
+
+class Index:
+    def __init__(self, docs, config):
+        self.docs, self.config = docs, config
+        self.chunks = split(docs, config.size, config.overlap)
+        texts = [c.text for c in self.chunks]
+        self.terms = [tokens(t) for t in texts]
+        self.df = Counter(term for row in self.terms for term in row)
+        self.lengths = np.array([sum(row.values()) for row in self.terms])
+        self.matrix = self.encode(texts) if texts else np.zeros((0, 0))
+        if texts:
+            self.xy, self.axes = project(self.matrix)
+
+    def encode(self, texts):
+        if self.config.model != "local-tfidf":
+            return normalize(embed(texts, self.config.model))
+        matrix = np.zeros((len(texts), 2048), dtype=np.float32)
+        for i, text in enumerate(texts):
+            for term, count in tokens(text).items():
+                if term not in self.df:
+                    continue
+                key = hashlib.blake2s(term.encode(), digest_size=4).digest()
+                col = int.from_bytes(key, "little") % matrix.shape[1]
+                idf = np.log((len(self.chunks) + 1) / (self.df[term] + 1)) + 1
+                matrix[i, col] += (1 + np.log(count)) * idf
+        return normalize(matrix)
+
+    def bm25(self, question):
+        n = len(self.chunks)
+        scores = np.zeros(n)
+        penalty = 1.5 * (0.25 + 0.75 * self.lengths / max(self.lengths.mean(), 1))
+        for term in tokens(question):
+            df = self.df[term]
+            if df:
+                freq = np.array([row[term] for row in self.terms])
+                scores += (
+                    np.log(1 + (n - df + 0.5) / (df + 0.5))
+                    * freq
+                    * 2.5
+                    / (freq + penalty)
+                )
+        return scores
+
+    def rank(self, question, search):
+        if not self.chunks:
+            raise ValueError("Add documents before querying.")
+        vector = self.encode([question])[0]
+        if vector.shape != self.matrix.shape[1:]:
+            raise ValueError("The embedding dimensions changed. Rebuild the index.")
+        similarity = np.clip(self.matrix @ vector, -1, 1)
+        bm = self.bm25(question)
+        if search.method == "hybrid":
+            scores = np.zeros(len(bm))
+            for signal in (similarity, bm):
+                # Tie-aware reciprocal rank fusion, with no vote for missing terms.
+                ranks = (
+                    len(signal)
+                    - np.searchsorted(np.sort(signal), signal, side="right")
+                    + 1
+                )
+                scores += (signal > 0) / (60 + ranks)
+        else:
+            scores = bm if search.method == "bm25" else similarity
+        order = np.argsort(-scores, kind="stable")
+        hits = [int(i) for i in order[: search.k] if scores[i] > 0]
+        return dict(
+            hits=hits,
+            scores=scores.tolist(),
+            cosine=similarity.tolist(),
+            bm25=bm.tolist(),
+            vector=vector.tolist(),
+            xy=((vector - self.matrix.mean(axis=0)) @ self.axes).tolist(),
+        )
