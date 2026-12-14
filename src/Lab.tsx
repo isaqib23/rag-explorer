@@ -30,6 +30,7 @@ type Trial = Report & {
   objective: number;
   chunks: number;
   tokens: number;
+  judge_tokens?: number;
   cost: number;
   query_ms: number;
   build_ms: number;
@@ -495,9 +496,10 @@ export function Evaluate({
                   </h3>
                   <p>{description(best.config)}</p>
                   <small>
-                    Recommendations average MRR, recall and precision. Costs and
-                    token counts cover answer generation only. Compare with the
-                    previous run on the same questions and documents.
+                    Recommendations average MRR, recall and precision. The prior
+                    row shows the first trial of the last run with the same
+                    documents and questions. A lower rank for the first correct
+                    result counts as a regression.
                   </small>
                 </>
               )}
@@ -554,7 +556,10 @@ export function Evaluate({
                     ))}
                     {previous && (
                       <tr>
-                        <td>{previous.setup.evaluation.method} (prior)</td>
+                        <td>
+                          {previous.setup.evaluation.method} @
+                          {previous.setup.evaluation.k} (prior)
+                        </td>
                         {keys.map((k) => (
                           <td key={k}>
                             {display(k, previous.trials[0].scores[k])}
@@ -577,8 +582,11 @@ export function Evaluate({
                     <>
                       <small>
                         {selected.chunks} passages · build{" "}
-                        {time(selected.build_ms)} · {selected.tokens}{" "}
-                        answer-stage tokens ·{" "}
+                        {time(selected.build_ms)} · {selected.tokens} answer
+                        tokens ·{" "}
+                        {selected.judge_tokens !== undefined
+                          ? selected.judge_tokens + " review tokens · "
+                          : "answer only · "}
                         {setup?.groq
                           ? "estimated $" + selected.cost.toFixed(6)
                           : "local generation"}

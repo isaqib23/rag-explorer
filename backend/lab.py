@@ -63,6 +63,7 @@ def experiment(idx, body, progress):
                     ),
                     rows=report["rows"],
                     tokens=report["tokens"],
+                    judge_tokens=report["judge_tokens"],
                     cost=report["cost"],
                 )
             )

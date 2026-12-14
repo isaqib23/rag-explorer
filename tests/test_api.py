@@ -78,6 +78,8 @@ def test_groq_contract(api, monkeypatch):
 
     client, data = api
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("INPUT_PER_MILLION", "1")
+    monkeypatch.setenv("OUTPUT_PER_MILLION", "2")
     monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
     calls = []
 
@@ -93,7 +95,10 @@ def test_groq_contract(api, monkeypatch):
         return httpx.Response(
             200,
             request=httpx.Request("POST", url),
-            json={"choices": [{"message": {"content": text}}]},
+            json={
+                "choices": [{"message": {"content": text}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+            },
         )
 
     monkeypatch.setattr("backend.generation.httpx.post", completion)
@@ -103,6 +108,8 @@ def test_groq_contract(api, monkeypatch):
         json={"cases": data["golden"][:1], "groq": True, "k": 2},
     ).json()
     assert len(calls) == 2
+    assert result["tokens"] == result["judge_tokens"] == 120
+    assert result["cost"] == pytest.approx(280 / 1_000_000)
     assert len(json.loads(calls[0]["messages"][1]["content"])["passages"]) == 2
     assert calls[1]["response_format"]["json_schema"]["strict"]
     assert "test-key" not in str(result)

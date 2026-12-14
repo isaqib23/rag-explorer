@@ -10,11 +10,13 @@ from threading import RLock
 from typing import Annotated, Literal
 from uuid import uuid4
 
+import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
+from starlette.concurrency import run_in_threadpool
 
 from .evaluation import GOLD, Evaluation, evaluate
 from .generation import (
@@ -111,7 +113,15 @@ async def access(request: Request, call_next):
     if len(bucket) >= (12 if auth else 600):
         return JSONResponse({"detail": "Rate limit reached. Retry in a minute."}, 429)
     bucket.append(now)
-    owner, user, token = app.state.store.identify(request.cookies.get(COOKIE))
+    try:
+        owner, user, token = await run_in_threadpool(
+            app.state.store.identify, request.cookies.get(COOKIE)
+        )
+    except psycopg.OperationalError:
+        logger.warning("Database unavailable during session lookup")
+        return JSONResponse(
+            {"detail": "Database unavailable. Retry in a few seconds."}, 503
+        )
     request.state.owner = owner
     request.state.user = user
     request.state.token = token or request.cookies.get(COOKIE)

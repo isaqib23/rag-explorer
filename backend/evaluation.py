@@ -72,6 +72,7 @@ def evaluate(index, request, progress=None):
                 )
             relevant |= match
         rows.append(dict(question=case.question, relevant=sorted(relevant)))
+    judge_tokens = 0
     total_tokens = 0
     cost = 0
     for j, row in enumerate(rows):
@@ -87,12 +88,25 @@ def evaluate(index, request, progress=None):
         total_tokens += usage.get("input", 0) + usage.get("output", 0)
         cost += billing(usage, request.groq)
         scores = metrics(hits, row["relevant"], request.k)
+        judge = {}
         scores["faithfulness"] = faithfulness(
-            answer, list(payload["passages"].values()), request.groq, request.local
+            answer,
+            list(payload["passages"].values()),
+            request.groq,
+            request.local,
+            judge,
         )
+        judge_tokens += judge.get("input", 0) + judge.get("output", 0)
+        cost += billing(judge, request.groq)
         row.update(scores=scores, hits=hits, answer=answer)
     aggregate = {}
     for key in rows[0]["scores"]:
         values = [row["scores"][key] for row in rows if row["scores"][key] is not None]
         aggregate[key] = mean(values) if values else None
-    return dict(rows=rows, scores=aggregate, tokens=total_tokens, cost=cost)
+    return dict(
+        rows=rows,
+        scores=aggregate,
+        tokens=total_tokens,
+        judge_tokens=judge_tokens,
+        cost=cost,
+    )

@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--size", type=int, default=64)
     parser.add_argument("--overlap", type=int, default=12)
     parser.add_argument(
-        "--strategy", choices=["sections", "window"], default="sections"
+        "--strategy", choices=["sections", "window", "semantic"], default="sections"
     )
     args = parser.parse_args()
     config = Config(**{k: v for k, v in vars(args).items() if k != "k"})

@@ -31,6 +31,7 @@ def digest(token):
 class Storage:
     def __init__(self):
         url = os.getenv("DATABASE_URL")
+        self.url = url
         self.pg = bool(url)
         self.lock = threading.RLock()
         if url:
@@ -57,8 +58,12 @@ class Storage:
 
     @contextmanager
     def transaction(self):
-        with self.lock, self.db.transaction() if self.pg else self.db:
-            yield
+        with self.lock:
+            # Only replace connections at transaction boundaries. Never replay writes.
+            if self.pg and self.db.closed:
+                self.db = psycopg.connect(self.url, autocommit=True, connect_timeout=5)
+            with self.db.transaction() if self.pg else self.db:
+                yield
 
     def sql(self, statement, args=()):
         return self.db.execute(

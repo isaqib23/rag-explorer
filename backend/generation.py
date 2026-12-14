@@ -99,7 +99,7 @@ def generate(question, passages, use_groq, local=False, mask=False, usage=None):
     return text, payload
 
 
-def faithfulness(answer, passages, use_groq, local=False):
+def faithfulness(answer, passages, use_groq, local=False, usage=None):
     if not passages:
         return None
     if not use_groq and not local:
@@ -121,6 +121,7 @@ Return an empty array for an abstention with no factual claims.""",
         }
         if local and not use_groq
         else True,
+        usage,
     )
     try:
         claims = (result if isinstance(result, dict) else json.loads(result))[
