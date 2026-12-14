@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
+from .assistant import Message, answer
 from .evaluation import GOLD, Evaluation, evaluate
 from .generation import (
     INSTRUCTION,
@@ -395,6 +396,12 @@ def vector(request: Request, chunk_id: int, revision: str):
     if not 0 <= chunk_id < len(idx.chunks):
         raise HTTPException(404, "Unknown chunk.")
     return idx.matrix[chunk_id].tolist()
+
+
+@app.post("/api/ask")
+def ask_documents(request: Request, body: Message, revision: str):
+    _, idx = resolve(request, revision)
+    return answer(idx, body)
 
 
 class Query(Search):
