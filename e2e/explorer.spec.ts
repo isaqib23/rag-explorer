@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("trace a run from question to a citation and compare golden runs", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#explorer");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await expect(page.locator(".hit")).toHaveCount(5);
@@ -41,7 +41,7 @@ test("import, re-chunk and search a private collection on mobile", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/#explorer");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await expect(page.locator(".hit").first()).toBeVisible();
@@ -76,7 +76,7 @@ test("import, re-chunk and search a private collection on mobile", async ({
 test("explore help, the 3D view and the pairwise similarity grid", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#explorer");
   const stage = page.locator(".stage button").nth(2);
   await stage.focus();
   await expect(page.getByRole("tooltip")).toContainText("list of numbers");
@@ -95,7 +95,7 @@ test("save a workspace and recover from a duplicate upload", async ({
 }) => {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await page.goto("/");
+  await page.goto("/#explorer");
   await expect(page.locator(".hit").first()).toBeVisible();
   await button("Workspaces").click();
   await page.getByLabel("New workspace").fill("Research");
@@ -132,7 +132,7 @@ test("a mobile help note opens by touch and stays in the viewport", async ({
     hasTouch: true,
     viewport: { width: 360, height: 740 },
   });
-  await page.goto("http://127.0.0.1:18791/");
+  await page.goto("http://127.0.0.1:18791/#explorer");
   await page.getByRole("button", { name: "Pipeline settings" }).tap();
   const dialog = page.getByRole("dialog");
   await dialog
@@ -143,4 +143,63 @@ test("a mobile help note opens by touch and stays in the viewport", async ({
   await expect(tip).toBeVisible();
   await expect(tip).toBeInViewport({ ratio: 1 });
   await page.close();
+});
+
+test("ask about one document, inspect the same evidence and start over", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await expect(button("Ask Documents")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Pipeline settings")).toHaveCount(0);
+  const choose = page.waitForEvent("filechooser");
+  await button("Upload files").click();
+  await (
+    await choose
+  ).setFiles({
+    name: "definitions.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "Dental care means visits to the dentist. Vision is covered at 100%.",
+    ),
+  });
+  await expect(page.locator(".scope-display")).toHaveText("definitions.txt");
+  await page
+    .getByLabel("Ask a question", { exact: true })
+    .fill("is dental is fully covered");
+  await button("Send question").click();
+  await expect(page.locator(".reading")).toContainText(
+    "couldn’t confirm coverage",
+  );
+  await page.locator(".references button").first().click();
+  await expect(page.getByRole("dialog")).toContainText("Dental care means");
+  await expect(page.getByRole("dialog")).not.toContainText("Ranking signals");
+  await button("Close").click();
+  await button("Inspect in RAG Explorer").click();
+  await expect(page.locator(".answer p")).toContainText(
+    "couldn’t confirm coverage",
+  );
+  await expect(page.locator(".hit")).toHaveCount(1);
+  await button("Ask Documents").click();
+  await expect(page.locator(".reading")).toHaveCount(1);
+  await button("New chat").click();
+  await expect(page.locator(".reading")).toHaveCount(0);
+  await expect(page.locator(".scope-display")).toHaveText("definitions.txt");
+});
+
+test("switch experiences on a phone without overflowing", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Choose documents" }).click();
+  await page.locator(".scope-files button").nth(1).click();
+  await expect(page.locator(".scope-display")).toContainText(".md");
+  expect(await page.locator("body").evaluate((b) => b.scrollWidth)).toBe(360);
+  await page.getByRole("button", { name: "RAG Explorer", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Pipeline settings" }),
+  ).toBeVisible();
+  expect(await page.locator("body").evaluate((b) => b.scrollWidth)).toBe(360);
+  await page.goBack();
+  await expect(page.locator(".scope-display")).toContainText(".md");
 });

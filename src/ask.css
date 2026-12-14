@@ -1,0 +1,506 @@
+/* The mode switch remains in the same place in both experiences. */
+.mode-tabs {
+  gap: 4px;
+  height: 42px;
+  background: #f3f3fa;
+  border: 1px solid #ececf5;
+  border-radius: 12px;
+  padding: 4px;
+  margin-left: auto;
+}
+.mode-tabs button {
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 580;
+  border-radius: 8px;
+}
+.mode-tabs button[aria-pressed="true"] {
+  color: #5e39dc;
+  background: white;
+  box-shadow: 0 1px 4px #2020491c;
+}
+.tool-nav {
+  height: 45px;
+  justify-content: center;
+}
+.from-chat {
+  margin-bottom: 12px;
+}
+.desk {
+  display: grid;
+  grid-template-columns: clamp(232px, 22vw, 310px) minmax(0, 1fr);
+  gap: clamp(32px, 5vw, 90px);
+  align-items: start;
+  padding: 32px 0 0;
+}
+.shelf {
+  padding: 21px 16px;
+  position: sticky;
+  top: 18px;
+}
+.shelf h2 {
+  font-size: 16px;
+}
+.shelf > .row {
+  gap: 7px;
+  padding: 0 4px;
+}
+.shelf .mobile-scope {
+  display: none;
+}
+.shelf .upload-ask {
+  width: 100%;
+  margin: 18px 0 14px;
+  color: #5e37d2;
+  background: #f9f7ff;
+  border-color: #dfd6fc;
+}
+.shelf .upload-ask:hover {
+  background: #f1eeff;
+}
+.scope-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  max-height: calc(100dvh - 300px);
+  overflow: auto;
+}
+.scope-files button {
+  min-width: 0;
+  padding: 12px 10px;
+  justify-content: flex-start;
+  font-size: 13px;
+  color: #50566b;
+  font-weight: 500;
+  gap: 9px;
+  border-radius: 9px;
+  text-align: left;
+}
+.scope-files button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: -2px;
+}
+.scope-files button:hover {
+  background: #f7f8fc;
+}
+.scope-files span,
+.scope-display span,
+.references b {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.scope-files button[aria-pressed="true"] {
+  background: #f1eeff;
+  color: #5e39dc;
+  font-weight: 620;
+}
+.scope-files .manage {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 17px 9px 0;
+  color: #606680;
+}
+.scope-files svg,
+.references svg {
+  width: 16px;
+  height: 16px;
+}
+.conversation {
+  width: 100%;
+  max-width: 920px;
+  justify-self: center;
+  min-width: 0;
+}
+.chat-head {
+  gap: 9px;
+}
+.chat-head h1 {
+  font-size: 24px;
+  letter-spacing: -0.8px;
+}
+.conversation .progress {
+  margin: 18px 0 0;
+}
+.stream,
+.composer-area {
+  max-width: 770px;
+  margin: auto;
+}
+.welcome {
+  text-align: center;
+  padding: clamp(60px, 13vh, 148px) 0 28px;
+}
+.welcome h2 {
+  font-size: clamp(26px, 2.4vw, 36px);
+  font-weight: 680;
+  letter-spacing: -1.35px;
+  line-height: 1.2;
+  margin: 18px auto 10px;
+  text-wrap: balance;
+}
+.welcome p {
+  font-size: 15px;
+  text-wrap: balance;
+  color: #646b82;
+}
+.welcome .primary {
+  margin-top: 20px;
+}
+.book-symbol {
+  height: 64px;
+  width: 64px;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  border-radius: 20px;
+  color: #673eed;
+  background: linear-gradient(150deg, #f3efff, #e4dfff);
+  box-shadow: 0 0 0 6px #f1effc;
+}
+.book-symbol svg {
+  width: 33px;
+  height: 33px;
+  stroke-width: 1.65;
+}
+.composer {
+  padding: 17px 17px 13px 20px;
+  background: white;
+  border: 1px solid #d9d9ea;
+  border-radius: 20px;
+  box-shadow:
+    0 8px 25px #25205709,
+    0 2px 5px #2c225309;
+}
+.composer:focus-within {
+  border-color: #aa94fb;
+  box-shadow: 0 0 0 3px #eae5ff;
+}
+.composer textarea {
+  font-family: inherit;
+  width: 100%;
+  resize: vertical;
+  min-height: 54px;
+  max-height: 200px;
+  border: none;
+  outline: none;
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 420;
+  padding: 0 2px;
+}
+.composer textarea::placeholder {
+  color: #7b8097;
+}
+.composer .submit-ask {
+  width: 39px;
+  height: 39px;
+  padding: 0;
+  border-radius: 12px;
+  flex: none;
+}
+.submit-ask svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2.1;
+}
+.scope-display {
+  font-size: 12.5px;
+  min-width: 0;
+  font-weight: 550;
+  color: #625b84;
+  background: #f6f5fb;
+  border-radius: 8px;
+  padding: 8px 11px;
+}
+.scope-display svg,
+.suggestions svg {
+  width: 15px;
+  height: 15px;
+  color: var(--purple);
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 20px 0 4px;
+}
+.suggestions button {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 10px 14px;
+  font-size: 13px;
+  text-align: left;
+  color: #464b65;
+}
+.suggestions button:hover {
+  border-color: #c5b8f9;
+}
+.privacy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  gap: 6px;
+  padding: 15px 0 10px;
+}
+.privacy svg {
+  width: 13px;
+  height: 13px;
+}
+.turn {
+  scroll-margin-top: 20px;
+  padding: 32px 0 16px;
+}
+.user-message {
+  width: fit-content;
+  max-width: 88%;
+  margin: 0 0 24px auto;
+  font-size: 15px;
+  background: #ebe7fc;
+  color: #373158;
+  padding: 12px 18px;
+  border-radius: 18px 18px 4px 18px;
+  line-height: 1.55;
+}
+.author {
+  font-weight: 650;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.author img {
+  width: 23px;
+}
+.reading {
+  padding: 0 8px;
+}
+.reading p,
+.reading li {
+  font-size: 16px;
+  color: #272c42;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+.reading ul {
+  padding: 0 0 0 22px;
+  margin: 10px 0;
+}
+.reading li + li {
+  margin-top: 7px;
+}
+.references {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 19px;
+}
+.references small {
+  font-weight: 560;
+}
+.references button {
+  text-align: left;
+  justify-content: flex-start;
+  gap: 9px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 11px 14px;
+  font-size: 13px;
+  color: #50546a;
+}
+.references button:hover {
+  border-color: #bdb2f4;
+}
+.references button b {
+  font-weight: 550;
+  margin-right: auto;
+}
+.references button b + span {
+  font-size: 12px;
+  flex-shrink: 0;
+  max-width: 44%;
+  overflow-wrap: anywhere;
+}
+.refnum {
+  background: #f2effe;
+  color: var(--purple);
+  padding: 3px 6px;
+  min-width: 21px;
+  text-align: center;
+  border-radius: 5px;
+}
+.source-view h3 {
+  overflow-wrap: anywhere;
+}
+.source-view p {
+  font-size: 15px;
+  line-height: 1.8;
+}
+.answer-actions {
+  margin: 12px 0 0;
+  gap: 18px;
+}
+.answer-actions button {
+  color: #676e87;
+  font-weight: 530;
+  font-size: 12.5px;
+  padding: 6px 0;
+}
+.answer-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.started .composer-area {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(transparent, #f7f8fb 18px);
+  padding-top: 18px;
+  z-index: 2;
+}
+.started .composer textarea {
+  min-height: 42px;
+}
+.started .composer {
+  padding: 12px 15px;
+}
+.started .privacy {
+  padding: 9px 0;
+}
+@media (max-width: 970px) {
+  .mode-tabs button {
+    padding: 0 11px;
+  }
+  .desk {
+    gap: 22px;
+    grid-template-columns: 215px minmax(0, 1fr);
+  }
+  .shelf {
+    padding: 16px 11px;
+  }
+  .welcome {
+    padding-top: 72px;
+  }
+}
+@media (max-width: 740px) {
+  .mode-tabs {
+    width: 100%;
+    margin: 9px 0;
+  }
+  .mode-tabs button {
+    flex: 1;
+    font-size: 12px;
+    padding: 0 2px;
+  }
+  .mode-tabs button svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .tool-nav {
+    justify-content: space-between;
+  }
+  .desk {
+    display: block;
+    padding-top: 16px;
+  }
+  .shelf {
+    position: static;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    align-items: center;
+  }
+  .shelf .mobile-scope {
+    display: inline-flex;
+    margin-left: 0;
+  }
+  .shelf .upload-ask {
+    margin: 0;
+    width: auto;
+    padding: 8px;
+  }
+  .scope-files {
+    grid-column: 1/-1;
+    max-height: 260px;
+  }
+  .shelf:not(.expanded) .scope-files {
+    display: none;
+  }
+  .shelf h2 {
+    font-size: 14px;
+  }
+  .shelf > .row {
+    gap: 4px;
+    padding: 0;
+  }
+  .chat-head {
+    margin-top: 20px;
+    gap: 4px;
+  }
+  .chat-head h1 {
+    font-size: 21px;
+  }
+  .welcome {
+    padding: 44px 0 22px;
+  }
+  .welcome h2 {
+    font-size: 25px;
+    max-width: 300px;
+  }
+  .welcome p {
+    font-size: 14px;
+  }
+  .book-symbol {
+    height: 48px;
+    width: 48px;
+    border-radius: 14px;
+  }
+  .book-symbol svg {
+    width: 27px;
+    height: 27px;
+  }
+  .composer {
+    padding: 14px;
+  }
+  .suggestions {
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .suggestions button {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 10px;
+  }
+  .privacy {
+    font-size: 11px;
+  }
+  .reading {
+    padding: 0 2px;
+  }
+  .reading p,
+  .reading li {
+    font-size: 15px;
+  }
+  .references button {
+    padding: 10px;
+    gap: 6px;
+  }
+}
+@media (max-width: 370px) {
+  .shelf > .row .tip {
+    display: none;
+  }
+  .shelf {
+    gap: 5px;
+    padding: 8px;
+  }
+  .shelf .upload-ask svg {
+    display: none;
+  }
+}

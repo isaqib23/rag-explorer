@@ -47,6 +47,7 @@ import {
   type Options,
   type Run,
 } from "./core";
+import { Ask } from "./Ask";
 import { Evaluate } from "./Lab";
 import { Account, Workspace, Hint, Trace } from "./Guide";
 import { defaults, workspace, submit } from "./core";
@@ -73,7 +74,7 @@ const titles = {
   map: "Reading the vector space",
   retrieval: "Compare retrieval methods",
   prompt: "Answer trace",
-  help: "Explore the pipeline",
+  help: "How to use RAG Explorer",
   examples: "Example questions",
   embeddings: "Embedding matrix",
 };
@@ -86,6 +87,18 @@ const steps = [
   "Inspect the context, time, cost and evidence behind the answer.",
 ];
 function App() {
+  const [expert, mode] = useState(location.hash === "#explorer");
+  const [initialSource, scope] = useState("");
+  useEffect(() => {
+    const sync = () => mode(location.hash === "#explorer");
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  function switchMode(showExpert: boolean) {
+    mode(showExpert);
+    location.hash = showExpert ? "explorer" : "ask";
+    window.scrollTo(0, 0);
+  }
   const [page, go] = useState(0);
   const [idx, setIndex] = useState<Index>();
   const [opts, setOpts] = useState(defaults);
@@ -115,6 +128,7 @@ function App() {
   function reset(d: Index) {
     workspace(d.workspace);
     setIndex(d);
+    scope("");
     show(null);
     select(null);
     save([]);
@@ -138,9 +152,9 @@ function App() {
         return api<Index>("index");
       });
       reset(d);
-      if (d.sources.includes("RAG_Fundamentals.md")) {
+      if (d.sources.includes("RAG_Fundamentals.md") && d.sources.length === 5) {
         change(d.golden[0].question);
-        await ask(d, d.golden[0].question, defaults);
+        if (expert) await ask(d, d.golden[0].question, defaults);
       }
     });
   }, []);
@@ -179,12 +193,18 @@ function App() {
       else select(null);
     });
   }
-  function mutate(path: string, method: string, data?: unknown) {
+  function mutate(
+    path: string,
+    method: string,
+    data?: unknown,
+    focusSource = "",
+  ) {
     task("Rebuilding index", async () => {
       await submit(path, d.revision, method, data, wait);
       const next = await api<Index>("index");
       setOpts({ ...opts, source: "", tag: "", since: "" });
       reset(next);
+      scope(focusSource);
       change("");
     });
   }
@@ -225,21 +245,23 @@ function App() {
     <>
       <header>
         <div className="container top">
-          <button className="brand" onClick={() => go(0)}>
+          <button
+            className="brand"
+            aria-label="Home"
+            onClick={() => switchMode(false)}
+          >
             <img src="/logo.svg" alt="" />
             RAG Explorer
           </button>
-          <nav>
-            {tabs.map(([title, Icon], i) => (
-              <button
-                key={title}
-                onClick={() => go(i)}
-                className={i === page ? "active" : ""}
-              >
-                <Icon />
-                {title}
-              </button>
-            ))}
+          <nav className="mode-tabs" aria-label="Experience">
+            <button aria-pressed={!expert} onClick={() => switchMode(false)}>
+              <MessageSquareText />
+              Ask Documents
+            </button>
+            <button aria-pressed={expert} onClick={() => switchMode(true)}>
+              <SquareTerminal />
+              RAG Explorer
+            </button>
           </nav>
           <div className="row utility">
             <Hint text="Switch collections or start a private workspace for a new topic.">
@@ -278,312 +300,367 @@ function App() {
             </Hint>
           </div>
         </div>
+        {expert && (
+          <nav aria-label="Explorer tools" className="container tool-nav">
+            {tabs.map(([title, Icon], i) => (
+              <button
+                key={title}
+                onClick={() => go(i)}
+                className={i === page ? "active" : ""}
+              >
+                <Icon />
+                {title}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
       <main className="container">
-        <div className="title row">
-          <h1>{tabs[page][0]}</h1>
-          {page === 0 && (
-            <Hint text="Ask a question, open a source number in the answer and check the matching words. The pipeline below shows how it worked." />
-          )}
-          {busy && (
-            <span className="progress">
-              <LoaderCircle />
-              {busy}
-            </span>
-          )}
-          <button
-            className="secondary ml"
-            disabled={!!busy}
-            onClick={() => show("settings")}
-          >
-            <SlidersHorizontal />
-            Pipeline settings
-          </button>
-        </div>
         {panel === null && alert}
-        {page === 0 && (
-          <>
-            <form
-              className="card query row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (q.trim() && !busy)
-                  task("Running query", () => ask(d, q, opts));
-              }}
-            >
-              <Sparkles />
-              <input
-                aria-label="Question"
-                placeholder="Ask a question about your documents…"
-                value={q}
-                maxLength={1000}
-                onChange={(e) => change(e.target.value)}
-              />
-              {d.sources.includes("RAG_Fundamentals.md") && (
-                <button
-                  type="button"
-                  className="examples"
-                  onClick={() => show("examples")}
-                >
-                  Examples
-                  <ChevronDown />
-                </button>
-              )}
-              <button
-                className="primary"
-                disabled={!!busy || !d.chunks.length || !q.trim()}
-              >
-                <Play fill="currentColor" />
-                Run query
-              </button>
-            </form>
-            <div
-              className={
-                "pipeline" + (busy === "Running query" ? " running" : "")
-              }
-            >
-              {stages.map(([Icon, name, detail, click], i) => (
-                <div className="stage" key={name}>
-                  {i > 0 && <ArrowRight />}
-                  <Hint text={steps[i]}>
-                    <button onClick={click}>
-                      <span className={"tile t" + i}>
-                        <Icon />
-                      </span>
-                      <span>
-                        <b>{name}</b>
-                        <small>{detail}</small>
-                      </span>
-                    </button>
-                  </Hint>
-                </div>
-              ))}
-            </div>
-            {opts.source ||
-            opts.tag ||
-            opts.minimum ||
-            opts.since ||
-            opts.rerank ||
-            opts.path !== "direct" ||
-            opts.parent ||
-            opts.rewrite ? (
-              <button
-                className="active-search"
-                onClick={() => show("settings")}
-              >
-                Search options ·{" "}
-                {[
-                  opts.source,
-                  opts.tag,
-                  opts.minimum ? "Minimum " + opts.minimum : "",
-                  opts.since,
-                  opts.rerank ? "Reranked" : "",
-                  opts.path !== "direct" ? opts.path : "",
-                  opts.parent ? "Surrounding context" : "",
-                  opts.rewrite ? "Rewritten" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}{" "}
-                <ChevronRight />
-              </button>
-            ) : null}
-            {!!d.chunks.length ? (
-              <div className="dashboard">
-                {run && run.request.question !== q && (
-                  <small className="stale">
-                    Showing results for “{run.request.question}”. Run the edited
-                    query to refresh.
-                  </small>
-                )}
-                <VectorMap
-                  idx={d}
-                  run={run}
-                  open={show}
-                  focus={focus}
-                  hover={hover}
-                  explain={() => show("map")}
-                />
-                <section className="card results">
-                  <div className="panel-title">
-                    <Layers />
-                    <h2>Retrieved chunks</h2>
-                    <span className="badge">{run?.hits.length ?? 0}</span>
-                    <button
-                      className="method ml"
-                      onClick={() => show("retrieval")}
-                    >
-                      <ListFilter />
-                      {run
-                        ? (methods[run.score_kind as Options["method"]] ??
-                          run.score_kind)
-                        : methods[opts.method]}
-                    </button>
-                  </div>
-                  <div className="hits" key={run?.request.question}>
-                    {run?.hits.map((id, i) => {
-                      const c = d.chunks[id],
-                        t = color(d, c.source);
-                      return (
-                        <button
-                          key={id}
-                          className={"hit " + (focus === id ? "hover" : "")}
-                          onClick={() => {
-                            hover(null);
-                            show(id);
-                          }}
-                          onMouseEnter={() => hover(id)}
-                          onMouseLeave={() => hover(null)}
-                        >
-                          <div className="row">
-                            <span className="rank">{i + 1}</span>
-                            <FileText style={{ color: t }} />
-                            <b>{c.source}</b>
-                            <small>#{number(id)}</small>
-                            <span className="value ml">
-                              <span className="track">
-                                <i
-                                  style={{
-                                    width:
-                                      Math.min(
-                                        100,
-                                        (100 * run.scores[id]) /
-                                          (opts.method === "cosine"
-                                            ? 1
-                                            : run.scores[run.hits[0]]),
-                                      ) + "%",
-                                  }}
-                                />
-                              </span>
-                              {score(run, id)}
-                            </span>
-                          </div>
-                          <p>{c.text}</p>
-                        </button>
-                      );
-                    })}
-                    {!run?.hits.length && (
-                      <p className="pad">
-                        {run
-                          ? "No positive matches. Try another search."
-                          : "Run a query to rank the indexed passages."}
-                      </p>
-                    )}
-                  </div>
-                </section>
-                <section className="card answer">
-                  <div className="panel-title">
-                    <MessageSquareText />
-                    <h2>Answer</h2>
-                    <span className="badge">
-                      {opts.groq
-                        ? d.groq
-                        : opts.local
-                          ? "Ollama"
-                          : "Extractive"}
-                    </span>
-                    {run && (
-                      <>
-                        <small className="ml row">
-                          <Clock3 />
-                          {time(run.retrieval_ms + run.generation_ms)}
-                        </small>
-                        <button
-                          className="icon"
-                          aria-label="Inspect answer trace"
-                          onClick={() => show("prompt")}
-                        >
-                          <Braces />
-                        </button>
-                        <button
-                          className="icon"
-                          aria-label="Copy answer"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(run.answer);
-                              copy(true);
-                              setTimeout(() => copy(false), 2000);
-                            } catch {
-                              fail(
-                                "Clipboard access unavailable. Select the answer text to copy it.",
-                              );
-                            }
-                          }}
-                        >
-                          {copied ? <Check /> : <Copy />}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  <p>
-                    {run
-                      ? run.answer.split(/(\[\d+\])/).map((s, i) => {
-                          const id = run.hits[Number(s.slice(1, -1)) - 1];
-                          return i % 2 && id !== undefined ? (
-                            <button
-                              className="cite"
-                              key={i}
-                              onClick={() => show(id)}
-                            >
-                              {s}
-                            </button>
-                          ) : (
-                            s
-                          );
-                        })
-                      : "Run a query to see the answer and citations."}
-                  </p>
-                  {run && (
-                    <div className="answer-footer row wrap">
-                      <button className="link" onClick={() => show("prompt")}>
-                        <ScanSearch />
-                        Explain this answer
-                        <ChevronRight />
-                      </button>
-                      {(run.checks.some((c) => c.status !== "Text match") ||
-                        !run.hits.length) && <small>Review the evidence</small>}
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : (
-              <section className="card pad empty">
-                <FolderOpen />
-                <h2>Add your first document</h2>
-                <p>
-                  Import a file or a web page. Then ask a question to see which
-                  passages support the answer.
-                </p>
-                <button className="primary" onClick={() => go(1)}>
-                  Open Knowledge base
-                  <ArrowRight />
-                </button>
-              </section>
-            )}
-          </>
-        )}
-        {page === 1 && (
-          <Library
+        <div hidden={expert}>
+          <Ask
             key={d.revision}
             idx={d}
-            mutate={mutate}
-            busy={!!busy}
-            open={show}
-          />
-        )}
-        <div hidden={page !== 2}>
-          <Evaluate
-            key={d.revision}
-            idx={d}
-            opts={opts}
-            open={show}
-            locked={!!busy}
-            apply={(c, o) => {
-              go(0);
-              apply(c, o);
+            active={!expert}
+            initialSource={initialSource}
+            busy={busy}
+            upload={(files) => {
+              const body = new FormData();
+              for (const file of files) body.append("files", file);
+              mutate(
+                "documents",
+                "POST",
+                body,
+                files.length === 1 ? files[0].name : "",
+              );
+            }}
+            manage={() => {
+              go(1);
+              switchMode(true);
+            }}
+            inspect={(r) => {
+              restore(r);
+              save((old) => [r, ...old.filter((x) => x !== r).slice(0, 19)]);
+              hover(null);
+              switchMode(true);
             }}
           />
         </div>
-        {page === 3 && <History runs={runs} restore={restore} />}
+        <div hidden={!expert}>
+          <div className="title row">
+            <h1>{tabs[page][0]}</h1>
+            {page === 0 && (
+              <Hint text="Ask a question, open a source number in the answer and check the matching words. The pipeline below shows how it worked." />
+            )}
+            {busy && (
+              <span className="progress">
+                <LoaderCircle />
+                {busy}
+              </span>
+            )}
+            <button
+              className="secondary ml"
+              disabled={!!busy}
+              onClick={() => show("settings")}
+            >
+              <SlidersHorizontal />
+              Pipeline settings
+            </button>
+          </div>
+          {expert && page === 0 && (
+            <>
+              {run && "points" in run && (
+                <p className="from-chat">
+                  Viewing the original chat result. Run query to try the same
+                  question with Playground settings.
+                </p>
+              )}
+              <form
+                className="card query row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (q.trim() && !busy)
+                    task("Running query", () => ask(d, q, opts));
+                }}
+              >
+                <Sparkles />
+                <input
+                  aria-label="Question"
+                  placeholder="Ask a question about your documents…"
+                  value={q}
+                  maxLength={1000}
+                  onChange={(e) => change(e.target.value)}
+                />
+                {d.sources.includes("RAG_Fundamentals.md") && (
+                  <button
+                    type="button"
+                    className="examples"
+                    onClick={() => show("examples")}
+                  >
+                    Examples
+                    <ChevronDown />
+                  </button>
+                )}
+                <button
+                  className="primary"
+                  disabled={!!busy || !d.chunks.length || !q.trim()}
+                >
+                  <Play fill="currentColor" />
+                  Run query
+                </button>
+              </form>
+              <div
+                className={
+                  "pipeline" + (busy === "Running query" ? " running" : "")
+                }
+              >
+                {stages.map(([Icon, name, detail, click], i) => (
+                  <div className="stage" key={name}>
+                    {i > 0 && <ArrowRight />}
+                    <Hint text={steps[i]}>
+                      <button onClick={click}>
+                        <span className={"tile t" + i}>
+                          <Icon />
+                        </span>
+                        <span>
+                          <b>{name}</b>
+                          <small>{detail}</small>
+                        </span>
+                      </button>
+                    </Hint>
+                  </div>
+                ))}
+              </div>
+              {opts.source ||
+              opts.tag ||
+              opts.minimum ||
+              opts.since ||
+              opts.rerank ||
+              opts.path !== "direct" ||
+              opts.parent ||
+              opts.rewrite ? (
+                <button
+                  className="active-search"
+                  onClick={() => show("settings")}
+                >
+                  Search options ·{" "}
+                  {[
+                    opts.source,
+                    opts.tag,
+                    opts.minimum ? "Minimum " + opts.minimum : "",
+                    opts.since,
+                    opts.rerank ? "Reranked" : "",
+                    opts.path !== "direct" ? opts.path : "",
+                    opts.parent ? "Surrounding context" : "",
+                    opts.rewrite ? "Rewritten" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+                  <ChevronRight />
+                </button>
+              ) : null}
+              {!!d.chunks.length ? (
+                <div className="dashboard">
+                  {run && run.request.question !== q && (
+                    <small className="stale">
+                      Showing results for “{run.request.question}”. Run the
+                      edited query to refresh.
+                    </small>
+                  )}
+                  <VectorMap
+                    idx={d}
+                    run={run}
+                    open={show}
+                    focus={focus}
+                    hover={hover}
+                    explain={() => show("map")}
+                  />
+                  <section className="card results">
+                    <div className="panel-title">
+                      <Layers />
+                      <h2>Retrieved chunks</h2>
+                      <span className="badge">{run?.hits.length ?? 0}</span>
+                      <button
+                        className="method ml"
+                        onClick={() => show("retrieval")}
+                      >
+                        <ListFilter />
+                        {run
+                          ? (methods[run.score_kind as Options["method"]] ??
+                            run.score_kind)
+                          : methods[opts.method]}
+                      </button>
+                    </div>
+                    <div className="hits" key={run?.request.question}>
+                      {run?.hits.map((id, i) => {
+                        const c = d.chunks[id],
+                          t = color(d, c.source);
+                        return (
+                          <button
+                            key={id}
+                            className={"hit " + (focus === id ? "hover" : "")}
+                            onClick={() => {
+                              hover(null);
+                              show(id);
+                            }}
+                            onMouseEnter={() => hover(id)}
+                            onMouseLeave={() => hover(null)}
+                          >
+                            <div className="row">
+                              <span className="rank">{i + 1}</span>
+                              <FileText style={{ color: t }} />
+                              <b>{c.source}</b>
+                              <small>#{number(id)}</small>
+                              <span className="value ml">
+                                <span className="track">
+                                  <i
+                                    style={{
+                                      width:
+                                        Math.min(
+                                          100,
+                                          (100 * run.scores[id]) /
+                                            (opts.method === "cosine"
+                                              ? 1
+                                              : run.scores[run.hits[0]]),
+                                        ) + "%",
+                                    }}
+                                  />
+                                </span>
+                                {score(run, id)}
+                              </span>
+                            </div>
+                            <p>{c.text}</p>
+                          </button>
+                        );
+                      })}
+                      {!run?.hits.length && (
+                        <p className="pad">
+                          {run
+                            ? "No positive matches. Try another search."
+                            : "Run a query to rank the indexed passages."}
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                  <section className="card answer">
+                    <div className="panel-title">
+                      <MessageSquareText />
+                      <h2>Answer</h2>
+                      <span className="badge">
+                        {run && "points" in run
+                          ? "Document chat"
+                          : opts.groq
+                            ? d.groq
+                            : opts.local
+                              ? "Ollama"
+                              : "Extractive"}
+                      </span>
+                      {run && (
+                        <>
+                          <small className="ml row">
+                            <Clock3 />
+                            {time(run.retrieval_ms + run.generation_ms)}
+                          </small>
+                          <button
+                            className="icon"
+                            aria-label="Inspect answer trace"
+                            onClick={() => show("prompt")}
+                          >
+                            <Braces />
+                          </button>
+                          <button
+                            className="icon"
+                            aria-label="Copy answer"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(run.answer);
+                                copy(true);
+                                setTimeout(() => copy(false), 2000);
+                              } catch {
+                                fail(
+                                  "Clipboard access unavailable. Select the answer text to copy it.",
+                                );
+                              }
+                            }}
+                          >
+                            {copied ? <Check /> : <Copy />}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    <p>
+                      {run
+                        ? run.answer.split(/(\[\d+\])/).map((s, i) => {
+                            const id = run.hits[Number(s.slice(1, -1)) - 1];
+                            return i % 2 && id !== undefined ? (
+                              <button
+                                className="cite"
+                                key={i}
+                                onClick={() => show(id)}
+                              >
+                                {s}
+                              </button>
+                            ) : (
+                              s
+                            );
+                          })
+                        : "Run a query to see the answer and citations."}
+                    </p>
+                    {run && (
+                      <div className="answer-footer row wrap">
+                        <button className="link" onClick={() => show("prompt")}>
+                          <ScanSearch />
+                          Explain this answer
+                          <ChevronRight />
+                        </button>
+                        {(run.checks.some((c) => c.status !== "Text match") ||
+                          !run.hits.length) && (
+                          <small>Review the evidence</small>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              ) : (
+                <section className="card pad empty">
+                  <FolderOpen />
+                  <h2>Add your first document</h2>
+                  <p>
+                    Import a file or a web page. Then ask a question to see
+                    which passages support the answer.
+                  </p>
+                  <button className="primary" onClick={() => go(1)}>
+                    Open Knowledge base
+                    <ArrowRight />
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+          {expert && page === 1 && (
+            <Library
+              key={d.revision}
+              idx={d}
+              mutate={mutate}
+              busy={!!busy}
+              open={show}
+            />
+          )}
+          <div hidden={page !== 2}>
+            <Evaluate
+              key={d.revision}
+              idx={d}
+              opts={opts}
+              open={show}
+              locked={!!busy}
+              apply={(c, o) => {
+                go(0);
+                apply(c, o);
+              }}
+            />
+          </div>
+          {page === 3 && <History runs={runs} restore={restore} />}
+        </div>
       </main>
       {panel !== null && (
         <Modal
@@ -653,10 +730,16 @@ function App() {
           {panel === "help" && (
             <div className="stack">
               <p>
-                Start with a sample question or import your own documents in
-                Knowledge base. Your workspace saves changes locally. Register
-                under Local account to keep access when the guest cookie
-                expires.
+                In Ask Documents, upload a file, ask a question and open the
+                numbered sources. Follow-ups can use your last three questions
+                in this tab. A new chat, a file change or a reload clears the
+                conversation. Files stay in your workspace.
+              </p>
+              <p>
+                In RAG Explorer, start with a sample question or import your own
+                documents in Knowledge base. Your workspace saves changes
+                locally. Register under Local account to keep access when the
+                guest cookie expires.
               </p>
               <p>
                 Click any pipeline step to see what happens there. Run a query
@@ -724,13 +807,15 @@ function App() {
           {panel === "prompt" && (
             <div className="stack">
               <p>
-                {opts.local
-                  ? "Ollama writes an answer locally from the selected passages."
-                  : opts.groq
-                    ? "Groq uses " +
-                      d.groq +
-                      " to answer from the supplied context."
-                    : "Extractive mode quotes the first match verbatim. No language model receives the context."}
+                {run && "points" in run
+                  ? "This is the original Ask Documents result. Running it again here uses Playground settings and starts a standalone query."
+                  : opts.local
+                    ? "Ollama writes an answer locally from the selected passages."
+                    : opts.groq
+                      ? "Groq uses " +
+                        d.groq +
+                        " to answer from the supplied context."
+                      : "Extractive mode quotes the first match verbatim. No language model receives the context."}
               </p>
               <button className="secondary" onClick={() => show("settings")}>
                 Change answer mode
