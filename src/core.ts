@@ -1,0 +1,115 @@
+export type Config = {
+  size: number;
+  overlap: number;
+  model: string;
+  strategy: string;
+};
+export type Chunk = {
+  id: number;
+  source: string;
+  text: string;
+  location: string;
+  start: number;
+  end: number;
+};
+export type Gold = { question: string; evidence: string[] };
+export type Index = {
+  revision: string;
+  config: Config;
+  chunks: Chunk[];
+  sources: string[];
+  dimensions: number;
+  xy: number[][];
+  golden: Gold[];
+  groq: string | null;
+  elapsed: number;
+};
+export const methods = {
+  cosine: "Cosine similarity",
+  bm25: "BM25",
+  hybrid: "Hybrid (RRF)",
+};
+export type Options = {
+  k: number;
+  method: keyof typeof methods;
+  groq: boolean;
+};
+export type Run = {
+  hits: number[];
+  scores: number[];
+  cosine: number[];
+  bm25: number[];
+  answer: string;
+  vector: number[];
+  xy: number[];
+  request: Options & { question: string };
+  prompt: object;
+  system: string | null;
+  retrieval_ms: number;
+  generation_ms: number;
+};
+export type Metric = "hit" | "mrr" | "precision" | "recall" | "faithfulness";
+export type Scores = Record<Metric, number | null>;
+export type Report = {
+  scores: Scores;
+  rows: {
+    scores: Scores;
+    question: string;
+    relevant: number[];
+    hits: number[];
+    answer: string;
+  }[];
+};
+export const colors = [
+  "#7550f7",
+  "#16b99e",
+  "#398afa",
+  "#f78b38",
+  "#e562a1",
+  "#b3a12a",
+  "#63718a",
+];
+export const color = (idx: Index, name: string) =>
+  colors[idx.sources.indexOf(name) % colors.length];
+export const number = (i: number) => String(i + 1).padStart(3, "0");
+export const score = (run: Run, i: number) =>
+  run.scores[i].toFixed(run.request.method === "hybrid" ? 4 : 3);
+export const modelName = (name: string) =>
+  name === "local-tfidf" ? "TF-IDF" : name;
+export const time = (ms: number) =>
+  ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms.toFixed(1) + " ms";
+export async function api<T>(
+  path: string,
+  revision?: string,
+  method = "GET",
+  data?: unknown,
+): Promise<T> {
+  const url = new URL("/api/" + path, location.origin);
+  if (revision) url.searchParams.set("revision", revision);
+  const form = data instanceof FormData;
+  const res = await fetch(url, {
+    method,
+    body: form ? data : JSON.stringify(data),
+    headers: form || !data ? {} : { "Content-Type": "application/json" },
+  });
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = result.detail;
+    throw new Error(
+      typeof d === "string"
+        ? d
+        : (d?.[0]?.msg ??
+            "Unable to reach the API. Check that the backend is running."),
+    );
+  }
+  return result;
+}
+export function download(name: string, data: unknown) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  a.download = name + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
