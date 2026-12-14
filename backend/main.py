@@ -418,8 +418,48 @@ def vector(request: Request, chunk_id: int, revision: str):
 
 @app.post("/api/ask")
 def ask_documents(request: Request, body: Message, revision: str):
+    space, idx = resolve(request, revision)
+    reply = answer(idx, body)
+    if body.save:
+        reply["thread"] = app.state.store.append_turn(
+            space, revision, body.thread, reply
+        )
+    return reply
+
+
+@app.get("/api/chats")
+def chats(request: Request):
+    return app.state.store.chats(resolve(request)[0])
+
+
+@app.get("/api/chats/{thread}")
+def turns(request: Request, thread: str):
+    return app.state.store.turns(resolve(request)[0], thread)
+
+
+@app.delete("/api/chats/{thread}")
+def forget_chat(request: Request, thread: str):
+    app.state.store.forget_chat(resolve(request)[0], thread)
+    return {"ok": True}
+
+
+@app.get("/api/reader/{position}")
+def read_page(request: Request, position: int, revision: str, number: int = 1):
+    import io
+
+    from PyPDF2 import PdfReader
+
     _, idx = resolve(request, revision)
-    return answer(idx, body)
+    if not 0 <= position < len(idx.docs) or not idx.docs[position].pdf:
+        raise ValueError("Choose a PDF.")
+    data = idx.docs[position].pdf
+    count = len(PdfReader(io.BytesIO(data)).pages)
+    if not 1 <= number <= count:
+        raise ValueError("Choose an existing page.")
+    image, _ = preview(data, number, "", False, 0)
+    return Response(
+        image, media_type="image/jpeg", headers={"X-Page-Count": str(count)}
+    )
 
 
 class Query(Search):

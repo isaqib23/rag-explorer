@@ -18,6 +18,9 @@ class Message(BaseModel):
     question: Question
     previous: list[Question] = Field(default_factory=list, max_length=3)
     model: str = ""
+    save: bool = False
+    thread: str = Field(default="", max_length=32)
+    summary: bool = False
     source: str = Field(default="", max_length=4096)
 
 
@@ -111,6 +114,35 @@ def search(idx, message):
     query = (q + " " + context).strip()
     options = Search(k=6, method="hybrid", source=message.source, local=True, mask=True)
     result = idx.rank(query, options)
+    if message.summary:
+        if not message.source:
+            raise ValueError("Choose a document to summarize.")
+        ids = [c.id for c in idx.chunks if c.source == message.source]
+        if not ids:
+            raise ValueError("Choose an available document.")
+        # Spread the context across the file, preferring key dates and terms per region.
+        k = min(12, len(ids))
+        anchors = re.compile(
+            r"\d|\b(?:deadline|exception|exclud\w*|limit|condition|total|purpose|conclusion|require\w*)\b",
+            re.I,
+        )
+        selected = [ids[0]]
+        for j in range(1, k):
+            group = ids[j * len(ids) // k : (j + 1) * len(ids) // k]
+            selected.append(
+                max(
+                    group,
+                    key=lambda i: (
+                        bool(anchors.search(idx.chunks[i].text)),
+                        result["scores"][i],
+                    ),
+                )
+            )
+        result.update(hits=selected, score_kind="Document sample")
+        result["steps"].append(
+            f"Summarized {k} of {len(ids)} passages spread across the document."
+        )
+        return options.model_copy(update={"k": k}), result, [], False, set()
     if context:
         result["steps"].append("Included terms from earlier questions: " + context)
     if subject:
@@ -240,7 +272,16 @@ def answer(idx, message):
     start = time.perf_counter()
     options, r, history, coverage, subject = search(idx, message)
     middle = time.perf_counter()
-    evidence = [protect(idx.chunks[i].text, True)[:2000] for i in r["hits"]]
+    evidence = [
+        protect(idx.chunks[i].text, True)[: 1100 if message.summary else 2000]
+        for i in r["hits"]
+    ]
+    instructions = (
+        INSTRUCTIONS
+        if not message.summary
+        else INSTRUCTIONS
+        + " Summarize purpose and key terms, including relevant dates, exceptions or costs. Use short points covering different sections."
+    )
     payload = {
         "previous_questions": [protect(q, True) for q in history],
         "passages": dict(enumerate(evidence, 1)),
@@ -259,7 +300,7 @@ def answer(idx, message):
         try:
             called = True
             response = chat(
-                INSTRUCTIONS, payload, structured=FORMAT, usage=usage, name=name
+                instructions, payload, structured=FORMAT, usage=usage, name=name
             )
             points = checked(
                 response.get("points"), evidence, coverage, subject, message.question
@@ -312,7 +353,8 @@ def answer(idx, message):
         flagged=flagged,
         state=state,
         prompt=payload,
-        system=INSTRUCTIONS if called else None,
+        system=instructions if called else None,
+        summary=message.summary,
         checks=verify(text, evidence) if points else [],
         notes=[
             "Local chat uses the numbered passages and checks citation numbers and figures."

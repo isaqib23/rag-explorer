@@ -203,3 +203,41 @@ test("switch experiences on a phone without overflowing", async ({ page }) => {
   await page.goBack();
   await expect(page.locator(".scope-display")).toContainText(".md");
 });
+
+test("resume, continue and delete a saved chat without deleting its source", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  page.on("dialog", (d) => d.accept());
+  const choose = page.waitForEvent("filechooser");
+  await btn("Upload files").click();
+  await (
+    await choose
+  ).setFiles({
+    name: "terms.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Dental Care means routine cleanings."),
+  });
+  await expect(page.locator(".scope-display")).toHaveText("terms.txt");
+  await page
+    .getByLabel("Ask a question", { exact: true })
+    .fill("Is dental covered?");
+  await btn("Send question").click();
+  await expect(page.locator(".reading")).toHaveCount(1);
+  await page.reload();
+  await btn("Saved chats").click();
+  await page.locator(".saved-chat .list-item").first().click();
+  await expect(page.locator(".reading")).toHaveCount(1);
+  await page
+    .getByLabel("Ask a question", { exact: true })
+    .fill("Is it fully covered?");
+  await btn("Send question").click();
+  await expect(page.locator(".reading")).toHaveCount(2);
+  await btn("Saved chats").click();
+  await btn("Delete chat Is dental covered?").click();
+  await expect(page.locator(".saved-chat")).toHaveCount(0);
+  await btn("Close").click();
+  await expect(page.locator(".reading")).toHaveCount(0);
+  await expect(page.locator(".scope-display")).toHaveText("terms.txt");
+});

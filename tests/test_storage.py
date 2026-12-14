@@ -77,3 +77,34 @@ def test_crawl_only_public_https():
         validate("file:///etc/passwd")
     with pytest.raises(ValueError):
         fetch("https://127.0.0.1/", "127.0.0.1")
+
+
+def test_archived_chat_is_scoped_and_deleted(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import HTTPException
+
+    from backend.index import Config
+    from backend.main import build, sample
+    from backend.storage import Storage
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("RAG_DB", str(tmp_path / "chats.sqlite"))
+    store = Storage()
+    owner, _, _ = store.identify(None)
+    idx = build(sample(), Config(model="local-tfidf"))
+    store.save("abc", owner, "Sample", idx)
+    turn = {"request": {"question": "Test", "source": ""}}
+    thread = store.append_turn("abc", idx.revision, "", turn)
+    store.append_turn("abc", idx.revision, thread, turn)
+    store.db.close()
+    store = Storage()
+    assert len(store.turns("abc", thread)) == 2
+    assert store.chats("other") == []
+    with pytest.raises(HTTPException):
+        store.turns("other", thread)
+    with pytest.raises(HTTPException):
+        store.append_turn("abc", "stale", thread, turn)
+    store.forget_chat("abc", thread)
+    assert store.chats("abc") == []
+    assert not store.sql("SELECT * FROM turns").fetchall()
+    store.db.close()

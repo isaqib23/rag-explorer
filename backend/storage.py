@@ -51,6 +51,8 @@ class Storage:
                 "spaces (id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), name TEXT, revision TEXT, config TEXT, elapsed REAL, created BIGINT, UNIQUE(owner,name))",
                 f"documents (space TEXT REFERENCES spaces(id) ON DELETE CASCADE, pos INTEGER, metadata TEXT, pdf {blob}, PRIMARY KEY(space,pos))",
                 f"vectors (space TEXT REFERENCES spaces(id) ON DELETE CASCADE, pos INTEGER, chunk TEXT, embedding {typ}, PRIMARY KEY(space,pos))",
+                "chats (id TEXT PRIMARY KEY, space TEXT REFERENCES spaces(id) ON DELETE CASCADE, revision TEXT, source TEXT, title TEXT, updated BIGINT)",
+                "turns (thread TEXT REFERENCES chats(id) ON DELETE CASCADE, created BIGINT, record TEXT, PRIMARY KEY(thread,created))",
                 "experiments (space TEXT REFERENCES spaces(id) ON DELETE CASCADE, id TEXT PRIMARY KEY, created BIGINT, record TEXT)",
             ]:
                 self.sql("CREATE TABLE IF NOT EXISTS " + ddl)
@@ -238,3 +240,63 @@ class Storage:
                     (space,),
                 ).fetchall()
             ]
+
+    def append_turn(self, space, revision, thread, reply):
+        with self.transaction():
+            if not self.sql(
+                "SELECT 1 FROM spaces WHERE id=? AND revision=?", (space, revision)
+            ).fetchone():
+                raise HTTPException(
+                    409, "Reload the workspace before saving this chat."
+                )
+            now = time.time_ns()
+            if thread:
+                if not self.sql(
+                    "SELECT 1 FROM chats WHERE id=? AND space=? AND revision=? AND source=?",
+                    (thread, space, revision, reply["request"]["source"]),
+                ).fetchone():
+                    raise HTTPException(
+                        409, "This chat is no longer available. Start a new chat."
+                    )
+                self.sql("UPDATE chats SET updated=? WHERE id=?", (now, thread))
+            else:
+                thread = uuid4().hex
+                self.sql(
+                    "INSERT INTO chats VALUES (?,?,?,?,?,?)",
+                    (
+                        thread,
+                        space,
+                        revision,
+                        reply["request"]["source"],
+                        reply["request"]["question"][:100],
+                        now,
+                    ),
+                )
+            self.sql(
+                "INSERT INTO turns VALUES (?,?,?)", (thread, now, json.dumps(reply))
+            )
+            return thread
+
+    def chats(self, space):
+        with self.transaction():
+            return [
+                dict(id=i, revision=r, source=s, title=t, updated=u // 1000000)
+                for i, r, s, t, u in self.sql(
+                    "SELECT id,revision,source,title,updated FROM chats WHERE space=? ORDER BY updated DESC",
+                    (space,),
+                ).fetchall()
+            ]
+
+    def turns(self, space, thread):
+        with self.transaction():
+            rows = self.sql(
+                "SELECT record FROM turns JOIN chats ON chats.id=turns.thread WHERE chats.space=? AND chats.id=? ORDER BY turns.created",
+                (space, thread),
+            ).fetchall()
+            if not rows:
+                raise HTTPException(404, "Chat not found.")
+            return [json.loads(r[0]) for r in rows]
+
+    def forget_chat(self, space, thread):
+        with self.transaction():
+            self.sql("DELETE FROM chats WHERE id=? AND space=?", (thread, space))

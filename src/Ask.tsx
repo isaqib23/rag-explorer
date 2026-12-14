@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  History,
+  Columns2,
+  BookOpen,
+  ScrollText,
+  Printer,
   ArrowUp,
   ArrowUpRight,
   BookOpenText,
@@ -21,6 +26,7 @@ import { api, type Index, type Run } from "./core";
 import { Hint, PDFPage } from "./Guide";
 import { Modal } from "./Tools";
 import "./ask.css";
+import { Archive, Reader, CompareDocs, suggestions } from "./Reading";
 
 type Point = {
   text: string;
@@ -28,7 +34,9 @@ type Point = {
   literal?: boolean;
   supported?: boolean | null;
 };
-type Reply = Run & {
+export type Reply = Run & {
+  thread?: string;
+  summary?: boolean;
   points: Point[];
   table_rows?: { source: number; cells: [string, string][] }[];
   flagged: Point[];
@@ -39,7 +47,9 @@ function Answer({
   idx,
   reply,
   inspect,
+  read,
 }: {
+  read?: (name: string, page: number) => void;
   idx: Index;
   reply: Reply;
   inspect: (r: Run) => void;
@@ -92,6 +102,12 @@ function Answer({
             ? "More evidence needed"
             : "Related passages"}
       </div>
+      {reply.summary && (
+        <small>
+          Overview from {reply.hits.length} selected passages · Check the full
+          document for omissions.
+        </small>
+      )}
       {reply.points.length ? (
         <>
           <p>{point(reply.points[0])}</p>
@@ -191,7 +207,23 @@ function Answer({
             <p>{chunk.text}</p>
             {chunk.location.startsWith("Page ") &&
               idx.metadata.find((m) => m.name === chunk.source)?.pdf && (
-                <PDFPage idx={idx} id={chunk.id} />
+                <>
+                  {read && (
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        open(null);
+                        read(
+                          chunk.source,
+                          Number(chunk.location.split(" ")[1]),
+                        );
+                      }}
+                    >
+                      Read beside chat
+                    </button>
+                  )}
+                  <PDFPage idx={idx} id={chunk.id} />
+                </>
               )}
           </div>
         </Modal>
@@ -221,6 +253,12 @@ export function Ask({
     idx.sources.includes(initialSource) ? initialSource : "",
   );
   const [replies, save] = useState<Reply[]>([]);
+  const [thread, identify] = useState("");
+  const [archive, showArchive] = useState(false);
+  const [reader, view] = useState<{ name: string; page: number }>();
+  const [compare, compareMode] = useState(false);
+  const activeFile = source || (idx.sources.length === 1 ? idx.sources[0] : "");
+  const pdf = idx.metadata.find((d) => d.name === activeFile)?.pdf;
   const [input, edit] = useState("");
   const [model, setModel] = useState(idx.chat);
   const [pending, wait] = useState("");
@@ -241,6 +279,8 @@ export function Ask({
     if (active && started) latest.current?.scrollIntoView({ block: "start" });
   }, [active, pending, replies, started]);
   function start() {
+    identify("");
+    compareMode(false);
     save([]);
     edit("");
     fail("");
@@ -248,13 +288,15 @@ export function Ask({
     box.current?.focus();
   }
   function select(name: string) {
+    if (compare) compareMode(false);
     if (source !== name) {
       scope(name);
+      view(undefined);
       start();
     }
     expand(false);
   }
-  async function send(raw: string) {
+  async function send(raw: string, summary = false) {
     const question = raw.trim();
     if (!question || locked || !ready) return;
     wait(question);
@@ -264,10 +306,15 @@ export function Ask({
     try {
       const reply = await api<Reply>("ask", idx.revision, "POST", {
         question,
-        source,
+        source: activeFile,
         model,
+        thread,
+        summary,
+        save: true,
         previous: replies.slice(-3).map((r) => r.request.question),
       });
+      scope(activeFile);
+      identify(reply.thread || "");
       save((old) => [...old, reply]);
     } catch (e) {
       fail((e as Error).message);
@@ -286,7 +333,33 @@ export function Ask({
     upload(list);
   }
   return (
-    <div className="desk">
+    <div className={"desk" + (reader ? " with-reader" : "")}>
+      {archive && (
+        <Archive
+          idx={idx}
+          close={() => showArchive(false)}
+          removed={(id) => {
+            if (id === thread) start();
+          }}
+          resume={(id, name, turns) => {
+            start();
+            view(undefined);
+            scope(name);
+            identify(id);
+            save(turns);
+            showArchive(false);
+          }}
+        />
+      )}
+      {reader && (
+        <Reader
+          key={reader.name + reader.page}
+          idx={idx}
+          source={reader.name}
+          initial={reader.page}
+          close={() => view(undefined)}
+        />
+      )}
       <aside className={"shelf card" + (files ? " expanded" : "")}>
         <div className="row">
           <h2>Documents</h2>
@@ -368,7 +441,7 @@ export function Ask({
       <section className={"conversation" + (started ? " started" : "")}>
         <div className="row chat-head">
           <h1>Ask Documents</h1>
-          <Hint text="Ask follow-ups in this tab. A new chat clears the conversation and keeps your files." />
+          <Hint text="Ask follow-ups in this tab. Use Saved chats to reopen conversations. New chat keeps earlier conversations and documents." />
           <button
             className="secondary ml"
             disabled={locked || (!started && !input && !error)}
@@ -378,158 +451,243 @@ export function Ask({
             New chat
           </button>
         </div>
-        {busy && (
-          <div className="progress" role="status">
-            <LoaderCircle />
-            {busy}
-          </div>
-        )}
-        <div
-          className="stream"
-          role="log"
-          aria-label="Conversation"
-          aria-live="polite"
-        >
-          {!started && (
-            <div className="welcome">
-              <div className="book-symbol">
-                <BookOpenText />
-              </div>
-              <h2>
-                {ready
-                  ? "What would you like to know?"
-                  : "Start with a document"}
-              </h2>
-              <p>
-                {!ready
-                  ? "Upload a file to ask your first question."
-                  : demo
-                    ? "Explore the sample guides or upload your own files."
-                    : "Ask in plain language. Open a citation to check the original wording."}
-              </p>
-              {!ready && (
-                <button
-                  className="primary"
-                  disabled={locked}
-                  onClick={() => picker.current?.click()}
-                >
-                  <UploadCloud />
-                  Choose files
-                </button>
-              )}
-            </div>
-          )}
-          {replies.map((reply, i) => (
-            <div
-              key={i}
-              ref={!pending && i === replies.length - 1 ? latest : null}
-              className="turn"
+        <div className="row wrap doc-tools">
+          <button disabled={locked} onClick={() => showArchive(true)}>
+            <History />
+            Saved chats
+          </button>
+          {pdf && !compare && (
+            <button
+              disabled={locked}
+              onClick={() =>
+                view(reader ? undefined : { name: activeFile, page: 1 })
+              }
             >
-              <p className="user-message">{reply.request.question}</p>
-              <Answer idx={idx} reply={reply} inspect={inspect} />
-            </div>
-          ))}
-          {pending && (
-            <div ref={latest} className="turn">
-              <p className="user-message">{pending}</p>
-              <div className="progress" role="status">
-                <LoaderCircle />
-                Reading the selected documents…
-              </div>
-            </div>
+              <BookOpen />
+              {reader ? "Hide PDF" : "Read PDF"}
+            </button>
           )}
-        </div>
-        {ready && (
-          <div className="composer-area">
-            {error && (
-              <div className="error" role="alert">
-                {error}
-              </div>
-            )}
-            <form
-              className="composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                send(input);
+          {ready && (
+            <Hint text="Choose one file to get a cited overview from a sample of passages across it.">
+              <button
+                disabled={locked || compare}
+                onClick={() => {
+                  if (!activeFile) {
+                    expand(true);
+                    fail("Select a document in the list to summarize it.");
+                    return;
+                  }
+                  send("Summarize this document and its key terms.", true);
+                }}
+              >
+                <ScrollText />
+                Summarize
+              </button>
+            </Hint>
+          )}
+          {idx.sources.length > 1 && (
+            <button
+              aria-pressed={compare}
+              disabled={locked}
+              onClick={() => {
+                view(undefined);
+                compareMode(!compare);
               }}
             >
-              <textarea
-                ref={box}
-                rows={2}
-                aria-label="Ask a question"
-                maxLength={1000}
-                value={input}
-                disabled={locked}
-                placeholder={
-                  started
-                    ? "Ask a follow-up…"
-                    : "Ask a question about your documents…"
-                }
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    send(input);
-                  }
-                }}
-                onChange={(e) => edit(e.target.value)}
-              />
-              <div className="row">
-                <button
-                  className="scope-display"
-                  disabled={locked}
-                  type="button"
-                  onClick={() => {
-                    expand(true);
-                    requestAnimationFrame(() => selectedFile.current?.focus());
-                  }}
-                >
-                  {source ? <FileText /> : <Files />}
-                  <span>{source || "All documents"}</span>
-                </button>
-                <select
-                  className="ask-model ml"
-                  aria-label="Local answer model"
-                  value={model}
-                  disabled={locked}
-                  onChange={(e) => setModel(e.target.value)}
-                >
-                  {idx.models.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-                <button
-                  className="primary submit-ask"
-                  aria-label="Send question"
-                  disabled={locked || !input.trim()}
-                >
-                  <ArrowUp />
-                </button>
-              </div>
-            </form>
-            {!started && demo && (
-              <div className="suggestions">
-                {[idx.golden[0], idx.golden[2], idx.golden[6]].map((g) => (
-                  <button
-                    key={g.question}
-                    disabled={locked}
-                    onClick={() => send(g.question)}
-                  >
-                    <MessagesSquare />
-                    {g.question}
-                  </button>
-                ))}
+              <Columns2 />
+              Compare documents
+            </button>
+          )}
+          {!!replies.length && !compare && (
+            <button onClick={() => window.print()}>
+              <Printer />
+              Print / PDF
+            </button>
+          )}
+        </div>
+        {compare ? (
+          <CompareDocs
+            idx={idx}
+            source={source}
+            model={model}
+            close={() => compareMode(false)}
+            render={(reply) => (
+              <Answer idx={idx} reply={reply} inspect={inspect} />
+            )}
+          />
+        ) : (
+          <>
+            {busy && (
+              <div className="progress" role="status">
+                <LoaderCircle />
+                {busy}
               </div>
             )}
-            <small className="privacy">
-              <LockKeyhole />
-              Local chat · Verify important details in the sources.
-            </small>
-          </div>
-        )}
+            <div
+              className="stream"
+              role="log"
+              aria-label="Conversation"
+              aria-live="polite"
+            >
+              {!started && (
+                <div className="welcome">
+                  <div className="book-symbol">
+                    <BookOpenText />
+                  </div>
+                  <h2>
+                    {ready
+                      ? "What would you like to know?"
+                      : "Start with a document"}
+                  </h2>
+                  <p>
+                    {!ready
+                      ? "Upload a file to ask your first question."
+                      : demo
+                        ? "Explore the sample guides or upload your own files."
+                        : "Ask in plain language. Open a citation to check the original wording."}
+                  </p>
+                  {!ready && (
+                    <button
+                      className="primary"
+                      disabled={locked}
+                      onClick={() => picker.current?.click()}
+                    >
+                      <UploadCloud />
+                      Choose files
+                    </button>
+                  )}
+                </div>
+              )}
+              {replies.map((reply, i) => (
+                <div
+                  key={i}
+                  ref={!pending && i === replies.length - 1 ? latest : null}
+                  className="turn"
+                >
+                  <p className="user-message">{reply.request.question}</p>
+                  <Answer
+                    idx={idx}
+                    reply={reply}
+                    inspect={inspect}
+                    read={(name, page) => view({ name, page })}
+                  />
+                </div>
+              ))}
+              {pending && (
+                <div ref={latest} className="turn">
+                  <p className="user-message">{pending}</p>
+                  <div className="progress" role="status">
+                    <LoaderCircle />
+                    Reading the selected documents…
+                  </div>
+                </div>
+              )}
+            </div>
+            {ready && (
+              <div className="composer-area">
+                {error && (
+                  <div className="error" role="alert">
+                    {error}
+                  </div>
+                )}
+                <form
+                  className="composer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send(input);
+                  }}
+                >
+                  <textarea
+                    ref={box}
+                    rows={2}
+                    aria-label="Ask a question"
+                    maxLength={1000}
+                    value={input}
+                    disabled={locked}
+                    placeholder={
+                      started
+                        ? "Ask a follow-up…"
+                        : "Ask a question about your documents…"
+                    }
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        send(input);
+                      }
+                    }}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                  <div className="row">
+                    <button
+                      className="scope-display"
+                      disabled={locked}
+                      type="button"
+                      onClick={() => {
+                        expand(true);
+                        requestAnimationFrame(() =>
+                          selectedFile.current?.focus(),
+                        );
+                      }}
+                    >
+                      {source ? <FileText /> : <Files />}
+                      <span>{source || "All documents"}</span>
+                    </button>
+                    <select
+                      className="ask-model ml"
+                      aria-label="Local answer model"
+                      value={model}
+                      disabled={locked}
+                      onChange={(e) => setModel(e.target.value)}
+                    >
+                      {idx.models.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                    <button
+                      className="primary submit-ask"
+                      aria-label="Send question"
+                      disabled={locked || !input.trim()}
+                    >
+                      <ArrowUp />
+                    </button>
+                  </div>
+                </form>
+                {!started && activeFile && (
+                  <div className="suggestions">
+                    {suggestions(idx.chunks, activeFile).map((q) => (
+                      <button key={q} disabled={locked} onClick={() => send(q)}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!started && demo && (
+                  <div className="suggestions">
+                    {[idx.golden[0], idx.golden[2], idx.golden[6]].map((g) => (
+                      <button
+                        key={g.question}
+                        disabled={locked}
+                        onClick={() => send(g.question)}
+                      >
+                        <MessagesSquare />
+                        {g.question}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <small className="privacy">
+                  <LockKeyhole />
+                  Saved in this workspace · Check important details in the
+                  sources.
+                </small>
+              </div>
+            )}
+          </>
+        )}{" "}
       </section>
     </div>
   );

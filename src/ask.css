@@ -562,3 +562,130 @@
   margin: 5px 0 0;
   font-weight: 620;
 }
+.doc-tools {
+  gap: 6px 14px;
+  margin: 14px 0 18px;
+}
+.doc-tools button {
+  color: #4e526a;
+  font-size: 13px;
+  font-weight: 540;
+  gap: 6px;
+  padding: 6px 0;
+}
+.doc-tools button[aria-pressed="true"],
+.doc-tools svg {
+  color: var(--purple);
+}
+.doc-tools svg {
+  height: 16px;
+  width: 16px;
+}
+.desk:has(.doc-tools) .welcome {
+  padding-top: clamp(36px, 9vh, 100px);
+}
+.with-reader {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 32px;
+}
+.with-reader .shelf {
+  display: none;
+}
+.reader {
+  position: sticky;
+  top: 10px;
+  min-width: 0;
+}
+.reader > .row {
+  padding: 10px 16px;
+}
+.reader b {
+  overflow-wrap: anywhere;
+}
+.reader .paging {
+  justify-content: center;
+  border-top: 1px solid var(--line);
+  padding: 4px;
+  font-size: 13px;
+}
+.reader .paper {
+  height: calc(100dvh - 220px);
+  overflow: auto;
+  background: #eeeef7;
+  padding: 12px;
+}
+.reader .paper a,
+.reader .paper img {
+  width: 100%;
+  display: block;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.pair select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+}
+.pair h3 {
+  overflow-wrap: anywhere;
+  margin-bottom: 16px;
+}
+.pair .reading {
+  padding: 0;
+}
+.pair .reading p,
+.pair .reading li {
+  font-size: 14px;
+}
+.side-compare input {
+  flex: auto;
+}
+.saved-chat .list-item {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .with-reader {
+    display: block;
+  }
+  .reader {
+    position: static;
+  }
+  .reader .paper {
+    height: 40dvh;
+  }
+  .doc-tools button {
+    font-size: 12px;
+  }
+}
+@media print {
+  header,
+  .shelf,
+  .reader,
+  .composer-area,
+  .answer-actions,
+  .doc-tools,
+  .chat-head button,
+  .tip,
+  .flagged {
+    display: none !important;
+  }
+  .desk,
+  .conversation {
+    display: block !important;
+    max-width: none;
+  }
+  .turn,
+  .references {
+    break-inside: avoid;
+  }
+}

@@ -732,8 +732,9 @@ function App() {
               <p>
                 In Ask Documents, upload a file, ask a question and open the
                 numbered sources. Follow-ups can use your last three questions
-                in this tab. A new chat, a file change or a reload clears the
-                conversation. Files stay in your workspace.
+                in this chat. Reopen or delete conversations in Saved chats.
+                Changes to the index archive earlier chats as read-only
+                transcripts.
               </p>
               <p>
                 In RAG Explorer, start with a sample question or import your own
