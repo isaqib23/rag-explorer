@@ -133,14 +133,43 @@ def project(matrix):
 
 
 class Index:
-    def __init__(self, docs, config):
+    def __init__(self, docs, config, snapshot=None, previous=None, progress=None):
         self.docs, self.config = docs, config
-        self.chunks = split(docs, config.size, config.overlap, config.strategy)
+        self.chunks = (
+            snapshot[0]
+            if snapshot
+            else split(docs, config.size, config.overlap, config.strategy)
+        )
         texts = [c.text for c in self.chunks]
         self.terms = [tokens(t) for t in texts]
         self.df = Counter(term for row in self.terms for term in row)
         self.lengths = np.array([sum(row.values()) for row in self.terms])
-        self.matrix = self.encode(texts) if texts else np.zeros((0, 0))
+        self.matrix = np.zeros((0, 0))
+        self.reused = 0
+        if texts:
+            if snapshot:
+                self.matrix = snapshot[1]
+            elif config.model == "local-tfidf":
+                self.matrix = self.encode(texts)
+            else:
+                cache = {}
+                if previous and previous.config.model == config.model:
+                    cache = {
+                        t: v
+                        for t, v in zip(previous.inputs, previous.matrix, strict=True)
+                    }
+                self.reused = sum(t in cache for t in texts)
+                missing = list(dict.fromkeys(t for t in texts if t not in cache))
+                for start in range(0, len(missing), 32):
+                    if progress:
+                        progress(
+                            30 + int(60 * start / len(missing)),
+                            f"Embedding {start + 1} of {len(missing)} new chunks",
+                        )
+                    batch = missing[start : start + 32]
+                    cache.update(zip(batch, self.encode(batch), strict=True))
+                self.matrix = np.array([cache[t] for t in texts], dtype=np.float32)
+        self.inputs = texts
         if texts:
             self.xy, self.axes = project(self.matrix)
 

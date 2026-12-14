@@ -1,15 +1,44 @@
+name: rag-explorer-studio
 services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: explorer
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development}
+    volumes:
+      - rag-data:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U explorer -d rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   explorer:
     build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private,default]
     ports:
-      - "127.0.0.1:${RAG_PORT:-8791}:8000"
+      - "127.0.0.1:${RAG_PORT:-8792}:8000"
     environment:
+      DATABASE_URL: "host=db dbname=rag user=explorer"
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-development}
       OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
       EMBED_MODEL: ${EMBED_MODEL:-all-minilm}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:1.5b}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/index')"]
-      interval: 15s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
       timeout: 5s
       retries: 4
+networks:
+  private:
+    internal: true
+volumes:
+  rag-data:

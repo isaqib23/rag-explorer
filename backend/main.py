@@ -1,27 +1,34 @@
+import json
 import logging
 import os
 import time
+from collections import OrderedDict, defaultdict, deque
 from contextlib import asynccontextmanager
+from dataclasses import replace as update
 from pathlib import Path
-from threading import Lock
-from typing import Annotated
+from threading import RLock
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from .evaluation import GOLD, Evaluation, evaluate
 from .generation import SYSTEM, generate, model
 from .index import Config, Index, Search
 from .ingest import MAX_BYTES, read_document
+from .jobs import Jobs
 from .pdf import PDFError
+from .storage import SESSION_SECONDS, Storage
+from .webpages import crawl
 
 load_dotenv()
-mutation = Lock()
+mutation = RLock()
 logger = logging.getLogger("uvicorn.error")
+COOKIE = "rag_session"
 
 
 def sample():
@@ -34,9 +41,9 @@ def sample():
     ]
 
 
-def build(docs, config):
+def build(docs, config, previous=None, progress=None):
     start = time.perf_counter()
-    idx = Index(docs, config)
+    idx = Index(docs, config, previous=previous, progress=progress)
     idx.revision = uuid4().hex
     idx.elapsed = round((time.perf_counter() - start) * 1000, 1)
     return idx
@@ -44,123 +51,324 @@ def build(docs, config):
 
 @asynccontextmanager
 async def lifespan(app):
-    docs = sample()
+    app.state.store = Storage()
+    app.state.cache = OrderedDict()
+    app.state.jobs = Jobs()
+    app.state.limits = defaultdict(deque)
+    app.state.counts = defaultdict(int)
     try:
-        app.state.index = build(
-            docs, Config(model=os.getenv("EMBED_MODEL", "all-minilm"))
-        )
-    except ValueError:
-        app.state.index = build(docs, Config(model="local-tfidf"))
-    yield
+        yield
+    finally:
+        app.state.jobs.pool.shutdown()
+        app.state.store.db.close()
 
 
 app = FastAPI(title="RAG Explorer", lifespan=lifespan)
 
 
+@app.get("/health")
+def health():
+    with app.state.store.transaction():
+        app.state.store.sql("SELECT 1")
+    return {"ok": True}
+
+
+def set_session(response, token):
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=os.getenv("SECURE_COOKIE") == "1",
+    )
+
+
+@app.middleware("http")
+async def access(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/"):
+        return await call_next(request)
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "Use the app directly."}, 403)
+    now = time.monotonic()
+    ip = request.client.host if request.client else "local"
+    auth = path == "/api/account"
+    bucket = app.state.limits[ip, auth]
+    while bucket and now - bucket[0] > 60:
+        bucket.popleft()
+    if len(bucket) >= (12 if auth else 600):
+        return JSONResponse({"detail": "Rate limit reached. Retry in a minute."}, 429)
+    bucket.append(now)
+    owner, user, token = app.state.store.identify(request.cookies.get(COOKIE))
+    request.state.owner = owner
+    request.state.user = user
+    request.state.token = token or request.cookies.get(COOKIE)
+    response = await call_next(request)
+    if token and "set-cookie" not in response.headers:
+        set_session(response, token)
+    response.headers["Cache-Control"] = "no-store"
+    status = response.status_code
+    app.state.counts[str(status)] += 1
+    logger.info(
+        json.dumps(
+            dict(
+                event="request",
+                path=path.split("/")[:3],
+                status=status,
+                ms=round((time.monotonic() - now) * 1000, 1),
+            )
+        )
+    )
+    return response
+
+
 @app.exception_handler(ValueError)
 async def explain(request, exc):
-    return JSONResponse({"detail": str(exc)}, status_code=400)
+    return JSONResponse({"detail": str(exc)}, 400)
 
 
-def current(revision):
-    idx = app.state.index
-    if revision != idx.revision:
-        raise HTTPException(
-            409, "The index changed. Reload to view the latest collection."
-        )
-    return idx
+class Account(BaseModel):
+    action: Literal["login", "register", "logout"]
+    name: str = Field(default="", max_length=48)
+    password: str = Field(default="", max_length=256)
 
 
-def describe(idx):
+@app.post("/api/account")
+def account(request: Request, a: Account, response: Response):
+    name = a.name.strip().lower()
+    if a.action != "logout" and (not name or len(a.password) < 10):
+        raise ValueError("Choose a username and a password of at least 10 characters.")
+    if request.state.user and a.action != "logout":
+        raise ValueError("Sign out before switching accounts.")
+    token = app.state.store.account(
+        request.state.owner, request.state.token, a.action, name, a.password
+    )
+    if token:
+        set_session(response, token)
+    else:
+        response.delete_cookie(COOKIE)
+    return {"ok": True}
+
+
+def remember(space, idx):
+    app.state.cache[space] = idx
+    app.state.cache.move_to_end(space)
+    if len(app.state.cache) > 8:
+        app.state.cache.popitem(last=False)
+
+
+def resolve(request, revision=None):
+    owner = request.state.owner
+    store = app.state.store
+    with mutation:
+        spaces = store.spaces(owner)
+        wanted = request.headers.get("x-workspace")
+        if not spaces and not wanted:
+            space = uuid4().hex
+            try:
+                idx = build(
+                    sample(), Config(model=os.getenv("EMBED_MODEL", "all-minilm"))
+                )
+            except ValueError:
+                idx = build(sample(), Config(model="local-tfidf"))
+            store.save(space, owner, "Getting started", idx)
+            remember(space, idx)
+        else:
+            space = wanted or spaces[0]["id"]
+            if not any(s["id"] == space for s in spaces):
+                raise HTTPException(404, "Workspace not found.")
+            idx = app.state.cache.get(space)
+            if idx is None:
+                idx = store.load(space, owner)
+                remember(space, idx)
+        if revision is not None and idx.revision != revision:
+            raise HTTPException(
+                409, "This workspace changed. Reload to see the latest collection."
+            )
+        return space, idx
+
+
+def describe(request, space, idx):
+    store = app.state.store
     return dict(
         revision=idx.revision,
         config=idx.config,
         chunks=idx.chunks,
         sources=[d.name for d in idx.docs],
+        metadata=[
+            dict(name=d.name, tag=d.tag, added=d.added, pdf=d.pdf is not None)
+            for d in idx.docs
+        ],
         dimensions=idx.matrix.shape[1],
         xy=idx.xy.tolist() if idx.chunks else [],
         elapsed=idx.elapsed,
+        reused=idx.reused,
         golden=GOLD,
         groq=model() if os.getenv("GROQ_API_KEY") else None,
+        workspace=space,
+        spaces=store.spaces(request.state.owner),
+        user=request.state.user,
+        storage="PostgreSQL + pgvector" if store.pg else "SQLite",
     )
 
 
 @app.get("/api/index")
-def state():
-    return describe(app.state.index)
+def state(request: Request):
+    return describe(request, *resolve(request))
+
+
+class Space(BaseModel):
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)
+    ]
+    starter: bool = False
+
+
+@app.post("/api/workspaces")
+def create(request: Request, body: Space):
+    _, current = resolve(request)
+    space = uuid4().hex
+    idx = build(sample() if body.starter else [], current.config, current)
+    with mutation:
+        app.state.store.save(space, request.state.owner, body.name, idx)
+        remember(space, idx)
+    return describe(request, space, idx)
+
+
+@app.delete("/api/workspaces")
+def delete(request: Request, revision: str):
+    with mutation:
+        space, _ = resolve(request, revision)
+        app.state.store.drop(space, request.state.owner)
+        app.state.cache.pop(space, None)
+    return {"ok": True}
+
+
+@app.get("/api/status")
+def status(request: Request):
+    _, idx = resolve(request)
+    return dict(
+        counts=app.state.counts,
+        bytes=idx.matrix.nbytes,
+        documents=len(idx.docs),
+        chunks=len(idx.chunks),
+    )
+
+
+@app.get("/api/jobs/{key}")
+def poll(request: Request, key: str):
+    space, _ = resolve(request)
+    return app.state.jobs.status(key, space)
+
+
+def change(request, revision, produce, config=None):
+    space, old = resolve(request, revision)
+    owner = request.state.owner
+
+    def work(progress):
+        docs = produce(old, progress)
+        if len(docs) > 40:
+            raise ValueError("Limit the collection to 40 files.")
+        checksums = set()
+        names = set()
+        for doc in docs:
+            if doc.name in names:
+                raise ValueError(f"{doc.name} already exists. Remove it first.")
+            if doc.checksum and doc.checksum in checksums:
+                raise ValueError(f"{doc.name} duplicates another document's contents.")
+            names.add(doc.name)
+            checksums.add(doc.checksum)
+        progress(29, "Splitting into passages")
+        idx = build(docs, config or old.config, old, progress)
+        progress(95, "Saving changes")
+        with mutation:
+            app.state.store.save(space, owner, None, idx, revision)
+            remember(space, idx)
+        return {"revision": idx.revision}
+
+    if request.headers.get("prefer") == "respond-async":
+        return app.state.jobs.submit(space, work)
+    work(lambda *_: None)
+    return state(request)
 
 
 @app.put("/api/index")
-def configure(config: Config, revision: str):
-    with mutation:
-        idx = current(revision)
-        app.state.index = build(idx.docs, config)
-        return state()
+def configure(request: Request, config: Config, revision: str):
+    return change(request, revision, lambda old, _: old.docs, config)
 
 
 @app.post("/api/sample")
-def restore(revision: str):
-    with mutation:
-        idx = current(revision)
-        app.state.index = build(sample(), idx.config)
-        return state()
+def restore(request: Request, revision: str):
+    return change(request, revision, lambda *_: sample())
 
 
 @app.post("/api/documents")
-def upload(files: list[UploadFile], revision: str, replace: bool = False):
-    with mutation:
-        idx = current(revision)
-        docs = [] if replace else list(idx.docs)
-        if len(docs) + len(files) > 40:
-            raise ValueError("Limit the collection to 40 files.")
-        for position, file in enumerate(files, 1):
-            data = file.file.read(MAX_BYTES + 1)
+def upload(
+    request: Request,
+    files: list[UploadFile],
+    revision: str,
+    replace: bool = False,
+    tag: str = "",
+):
+    if len(files) > 40 or len(tag) > 60:
+        raise ValueError("Use up to 40 files and a tag of up to 60 characters.")
+    items = []
+    for file in files:
+        data = file.file.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("Each file must be 10 MiB or smaller.")
+        items.append((file.filename or "", data))
+
+    def parse(old, progress):
+        docs = [] if replace else list(old.docs)
+        for i, (name, data) in enumerate(items):
+            progress(
+                4 + int(22 * i / len(items)), f"Reading file {i + 1} of {len(items)}"
+            )
             try:
-                doc = read_document(file.filename or "", data)
-                if any(d.name == doc.name for d in docs):
-                    raise ValueError(
-                        f"{doc.name} already exists. Rename it or remove the original."
-                    )
+                docs.append(update(read_document(name, data), tag=tag.strip()))
             except ValueError as exc:
-                # Never log the name, file contents or arbitrary parser messages.
                 reason = (
                     str(exc.__cause__)
                     if isinstance(exc.__cause__, PDFError)
-                    else "Check file format, size, readable text and duplicate names."
+                    else "File parsing failed"
                 )
                 logger.warning(
-                    "Import rejected during parsing (file %d of %d, %d bytes). %s",
-                    position,
-                    len(files),
-                    len(data),
-                    reason,
+                    "Rejected file %d (%d bytes). %s", i + 1, len(data), reason
                 )
                 raise
-            docs.append(doc)
-        try:
-            app.state.index = build(docs, idx.config)
-        except ValueError as exc:
-            logger.warning("Import rejected during indexing. %s", exc)
-            raise
-        logger.info(
-            "Imported %d files, index now contains %d chunks",
-            len(files),
-            len(app.state.index.chunks),
-        )
-        return state()
+        return docs
+
+    return change(request, revision, parse)
+
+
+class Website(BaseModel):
+    url: str = Field(max_length=2048)
+    pages: int = Field(default=1, ge=1, le=5)
+    tag: str = Field(default="", max_length=60)
+
+
+@app.post("/api/web")
+def website(request: Request, revision: str, body: Website):
+    def parse(old, progress):
+        return old.docs + [
+            update(doc, tag=body.tag) for doc in crawl(body.url, body.pages, progress)
+        ]
+
+    return change(request, revision, parse)
 
 
 @app.delete("/api/documents")
-def remove(name: str, revision: str):
-    with mutation:
-        idx = current(revision)
-        app.state.index = build([d for d in idx.docs if d.name != name], idx.config)
-        return state()
+def remove(request: Request, name: str, revision: str):
+    return change(
+        request, revision, lambda old, _: [d for d in old.docs if d.name != name]
+    )
 
 
 @app.get("/api/vector/{chunk_id}")
-def vector(chunk_id: int, revision: str):
-    idx = current(revision)
+def vector(request: Request, chunk_id: int, revision: str):
+    _, idx = resolve(request, revision)
     if not 0 <= chunk_id < len(idx.chunks):
         raise HTTPException(404, "Unknown chunk.")
     return idx.matrix[chunk_id].tolist()
@@ -174,8 +382,8 @@ class Query(Search):
 
 
 @app.post("/api/query")
-def query(request: Query, revision: str):
-    idx = current(revision)
+def query(req: Request, request: Query, revision: str):
+    _, idx = resolve(req, revision)
     start = time.perf_counter()
     result = idx.rank(request.question, request)
     middle = time.perf_counter()
@@ -193,8 +401,8 @@ def query(request: Query, revision: str):
 
 
 @app.post("/api/evaluate")
-def benchmark(request: Evaluation, revision: str):
-    return evaluate(current(revision), request)
+def benchmark(req: Request, request: Evaluation, revision: str):
+    return evaluate(resolve(req, revision)[1], request)
 
 
 if Path("dist").is_dir():

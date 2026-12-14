@@ -1,12 +1,15 @@
 """Read local files into named, independently chunked sections."""
 
 import csv
+import hashlib
 import io
 import json
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
+from zipfile import ZipFile
 
 from .pdf import PDFError, pdf_sections
 
@@ -19,6 +22,10 @@ MAX_CHUNKS = 3000
 class Document:
     name: str
     sections: list[tuple[str, str]]
+    checksum: str = ""
+    added: str = ""
+    tag: str = ""
+    pdf: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,8 @@ def sections(ext, data):
         yield from pdf_sections(data)
     elif ext in {".db", ".sqlite", ".sqlite3"}:
         yield from sqlite_sections(data)
+    elif ext in {".docx", ".xlsx", ".pptx"}:
+        yield from office_sections(ext, data)
     elif ext in {".txt", ".md", ".csv", ".json", ".jsonl"}:
         text = data.decode("utf-8-sig")
         if ext == ".csv":
@@ -78,7 +87,9 @@ def sections(ext, data):
             for n, part in enumerate(re.split(r"\n\s*\n", text), 1):
                 yield f"Section {n}", part
     else:
-        raise ValueError("Use PDF, TXT, MD, CSV, JSON, JSONL or SQLite files.")
+        raise ValueError(
+            "Use PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, JSON, JSONL or SQLite files."
+        )
 
 
 def read_document(name: str, data: bytes) -> Document:
@@ -109,7 +120,13 @@ def read_document(name: str, data: bytes) -> Document:
         raise ValueError(
             f"No readable text in {name}. Check for blank pages or try a clearer export."
         )
-    return Document(name, parts)
+    return Document(
+        name,
+        parts,
+        hashlib.sha256(data).hexdigest(),
+        date.today().isoformat(),
+        pdf=data if name.lower().endswith(".pdf") else None,
+    )
 
 
 def split(
@@ -141,3 +158,45 @@ def split(
                 if end == len(words):
                     break
     return chunks
+
+
+def office_sections(ext, data):
+    with ZipFile(io.BytesIO(data)) as archive:
+        if sum(z.file_size for z in archive.infolist()) > MAX_BYTES * 10:
+            raise OverflowError
+    stream = io.BytesIO(data)
+    if ext == ".docx":
+        import docx
+
+        document = docx.Document(stream)
+        for i, para in enumerate(document.paragraphs, 1):
+            yield f"Paragraph {i}", para.text
+        for i, table in enumerate(document.tables, 1):
+            for j, row in enumerate(table.rows, 1):
+                yield f"Table {i} · row {j}", " | ".join(c.text for c in row.cells)
+    elif ext == ".xlsx":
+        import openpyxl
+
+        book = openpyxl.load_workbook(
+            stream, read_only=True, data_only=True, keep_links=False
+        )
+        try:
+            for sheet in book:
+                for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
+                    yield (
+                        f"{sheet.title} · row {i}",
+                        " | ".join(str(v) for v in row if v is not None),
+                    )
+        finally:
+            book.close()
+    else:
+        import pptx
+
+        for i, slide in enumerate(pptx.Presentation(stream).slides, 1):
+            text = [s.text for s in slide.shapes if s.has_text_frame]
+            for s in slide.shapes:
+                if s.has_table:
+                    text.extend(
+                        " | ".join(c.text for c in row.cells) for row in s.table.rows
+                    )
+            yield f"Slide {i}", " ".join(text)
