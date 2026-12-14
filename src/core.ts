@@ -25,6 +25,7 @@ export type Index = {
   signature: string;
   user: string | null;
   chat: string;
+  models: string[];
   reused: number;
   metadata: { name: string; tag: string; added: string; pdf: boolean }[];
   dimensions: number;

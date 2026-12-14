@@ -6,6 +6,8 @@ import subprocess
 
 from PyPDF2 import PdfReader
 
+from .tables import pdf_tables
+
 
 class PDFError(ValueError):
     """A user-facing diagnosis that does not include document content."""
@@ -69,7 +71,11 @@ def pdf_sections(data: bytes):
     pdf = PdfReader(io.BytesIO(data))
     if pdf.is_encrypted and not pdf.decrypt(""):
         raise PDFError("This PDF is password protected. Upload an unlocked copy.")
+    tables = pdf_tables(data)
     for n, page in enumerate(pdf.pages, 1):
+        if n in tables:
+            yield from tables[n]
+            continue
         text = page.extract_text() or ""
         if text.strip():
             yield f"Page {n}", text

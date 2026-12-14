@@ -36,6 +36,8 @@ def test_promote_terms_and_reject_unsupported_numbers(monkeypatch):
     )
 
     def respond(system, payload, **kwargs):
+        if isinstance(payload, list):
+            return {"supported": [True]}
         assert "80%" in payload["passages"][1]
         return {
             "points": [
@@ -59,6 +61,8 @@ def test_follow_up_and_source_filter(monkeypatch):
     )
 
     def respond(system, payload, **kwargs):
+        if isinstance(payload, list):
+            return {"supported": [True]}
         assert "dental" in payload["previous_questions"][0]
         assert "600" not in str(payload)
         return {"points": [{"text": "The annual limit is AED 500.", "source": 1}]}
@@ -112,3 +116,50 @@ def test_benefits_can_be_a_general_question(monkeypatch):
     monkeypatch.setattr("backend.assistant.chat", respond)
     reply = answer(idx, Message(question="What are the benefits of RAG?"))
     assert reply["state"] == "answered"
+
+
+def test_check_withholds_contradicted_claim(monkeypatch):
+    def respond(system, payload, **kw):
+        if isinstance(payload, list):
+            assert len(payload) == 2
+            return {"supported": [False, True]}
+        return {
+            "points": [
+                {"text": "The bank opens on Monday.", "source": 1},
+                {"text": "The bank opens on Friday.", "source": 1},
+            ]
+        }
+
+    monkeypatch.setattr("backend.assistant.chat", respond)
+    reply = answer(
+        index("The bank opens on Friday."), Message(question="When does the bank open?")
+    )
+    assert "Monday" not in reply["answer"]
+    assert "Monday" in reply["flagged"][0]["text"]
+    assert reply["points"][0]["supported"] is True
+
+
+def test_sheet_uses_column_names_and_preserves_empty_cells():
+    import io
+
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active.append(["Benefit", "Annual limit", "Copay"])
+    book.active.append(["Dental", None, "20%"])
+    book.active.append(["Vision", "800", "10%"])
+    blob = io.BytesIO()
+    book.save(blob)
+    rows = read_document("plans.xlsx", blob.getvalue()).sections
+    assert rows[1][1] == "Benefit: Dental | Copay: 20%"
+    assert "Annual limit: 800" in rows[2][1]
+
+
+def test_explicit_coverage_column_is_distinct_from_copay(monkeypatch):
+    monkeypatch.setattr(
+        "backend.assistant.chat", lambda *args, **kwargs: {"points": []}
+    )
+    question = Message(question="Is dental fully covered?")
+    reply = answer(index("Service: Dental | Coverage: 80% | Copay: 20%"), question)
+    assert reply["answer"] == "No. The table lists 80% coverage. [1]"
+    assert answer(index("Service: Dental | Copay: 20%"), question)["state"] == "unknown"

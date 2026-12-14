@@ -30,6 +30,7 @@ services:
       OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
       EMBED_MODEL: ${EMBED_MODEL:-all-minilm}
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:1.5b}
+      ALTERNATE_CHAT_MODEL: ${ALTERNATE_CHAT_MODEL:-qwen2.5:7b}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
       INPUT_PER_MILLION: ${INPUT_PER_MILLION:-0.17}
       OUTPUT_PER_MILLION: ${OUTPUT_PER_MILLION:-0.36}

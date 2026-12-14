@@ -504,3 +504,61 @@
     display: none;
   }
 }
+.composer .ask-model {
+  width: auto;
+  max-width: 36%;
+  border: 0;
+  color: #63578a;
+  font-size: 12px;
+  padding: 6px 2px;
+}
+.review-line {
+  display: block;
+  margin: 13px 0 0;
+}
+.flagged {
+  background: #fff8ee;
+  border: 1px solid #f3d19a;
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: 12px;
+  color: #814312;
+}
+.flagged p {
+  font-size: 14px;
+  margin-top: 10px;
+}
+.flagged mark {
+  background: #ffe0b7;
+}
+@media (max-width: 740px) {
+  .composer .row {
+    gap: 6px;
+  }
+  .composer .ask-model {
+    max-width: 40%;
+    font-size: 11px;
+  }
+}
+.evidence-table {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.evidence-table dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+.evidence-table dt {
+  font-size: 12px;
+  color: #606980;
+}
+.evidence-table dd {
+  margin: 5px 0 0;
+  font-weight: 620;
+}

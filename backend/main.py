@@ -26,6 +26,7 @@ from .generation import (
     SYSTEM,
     audit,
     billing,
+    chat_models,
     generate,
     model,
     verify,
@@ -228,7 +229,8 @@ def describe(request, space, idx):
         reused=idx.reused,
         golden=GOLD,
         groq=model() if os.getenv("GROQ_API_KEY") else None,
-        chat=os.getenv("CHAT_MODEL", "qwen2.5:1.5b"),
+        chat=chat_models()[0],
+        models=chat_models(),
         signature=signature(idx),
         workspace=space,
         spaces=store.spaces(request.state.owner),
@@ -320,6 +322,22 @@ def change(request, revision, produce, config=None):
 @app.put("/api/index")
 def configure(request: Request, config: Config, revision: str):
     return change(request, revision, lambda old, _: old.docs, config)
+
+
+@app.post("/api/refresh-tables")
+def refresh_tables(request: Request, revision: str):
+    def refresh(old, progress):
+        docs = list(old.docs)
+        for i, d in enumerate(docs):
+            if d.pdf:
+                progress(
+                    5 + int(i * 22 / len(docs)),
+                    f"Reading PDF tables · {i + 1}/{len(docs)}",
+                )
+                docs[i] = update(read_document(d.name, d.pdf), tag=d.tag, added=d.added)
+        return docs
+
+    return change(request, revision, refresh)
 
 
 @app.post("/api/sample")

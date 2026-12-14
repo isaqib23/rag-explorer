@@ -136,8 +136,21 @@ Return an empty array for an abstention with no factual claims.""",
         ) from exc
 
 
-def chat(system, payload, structured=False, usage=None):
-    name = os.getenv("CHAT_MODEL", "qwen2.5:1.5b")
+def chat_models():
+    return list(
+        dict.fromkeys(
+            [
+                os.getenv("CHAT_MODEL", "qwen2.5:1.5b"),
+                os.getenv("ALTERNATE_CHAT_MODEL", "qwen2.5:7b"),
+            ]
+        )
+    )
+
+
+def chat(system, payload, structured=False, usage=None, *, name=None):
+    name = name or chat_models()[0]
+    if name not in chat_models():
+        raise ValueError("Choose a configured local model.")
     url = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     body = {
         "model": name,

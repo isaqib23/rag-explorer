@@ -434,6 +434,15 @@ export function Library({
     <div className="library">
       <div className="stack">
         <section className="card pad stack">
+          {idx.metadata.some((d) => d.pdf) && (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => mutate("refresh-tables", "POST")}
+            >
+              Refresh PDF tables
+            </button>
+          )}
           <div className="row">
             <h2>Import documents</h2>
             <Hint text="Select several files in one go. You can keep asking questions while they are indexed. If any file fails, nothing is replaced." />

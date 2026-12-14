@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 from .pdf import PDFError, pdf_sections
 from .retrieval import semantic_boundaries
+from .tables import labeled
 
 MAX_BYTES = 10 * 1024**2
 MAX_CHARS = 2_000_000
@@ -194,8 +195,8 @@ def office_sections(ext, data):
         for i, para in enumerate(document.paragraphs, 1):
             yield f"Paragraph {i}", para.text
         for i, table in enumerate(document.tables, 1):
-            for j, row in enumerate(table.rows, 1):
-                yield f"Table {i} · row {j}", " | ".join(c.text for c in row.cells)
+            for j, text in labeled(([c.text for c in row.cells] for row in table.rows)):
+                yield f"Table {i} · row {j}", text
     elif ext == ".xlsx":
         import openpyxl
 
@@ -204,11 +205,8 @@ def office_sections(ext, data):
         )
         try:
             for sheet in book:
-                for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
-                    yield (
-                        f"{sheet.title} · row {i}",
-                        " | ".join(str(v) for v in row if v is not None),
-                    )
+                for i, text in labeled(sheet.iter_rows(values_only=True)):
+                    yield f"{sheet.title} · row {i}", text
         finally:
             book.close()
     else:
@@ -216,9 +214,10 @@ def office_sections(ext, data):
 
         for i, slide in enumerate(pptx.Presentation(stream).slides, 1):
             text = [s.text for s in slide.shapes if s.has_text_frame]
-            for s in slide.shapes:
+            for t, s in enumerate(slide.shapes, 1):
                 if s.has_table:
-                    text.extend(
-                        " | ".join(c.text for c in row.cells) for row in s.table.rows
-                    )
+                    for j, values in labeled(
+                        ([c.text for c in row.cells] for row in s.table.rows)
+                    ):
+                        yield f"Slide {i} · Table {t} · Row {j}", values
             yield f"Slide {i}", " ".join(text)

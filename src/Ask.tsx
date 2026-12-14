@@ -22,9 +22,16 @@ import { Hint, PDFPage } from "./Guide";
 import { Modal } from "./Tools";
 import "./ask.css";
 
-type Point = { text: string; source: number };
+type Point = {
+  text: string;
+  source: number;
+  literal?: boolean;
+  supported?: boolean | null;
+};
 type Reply = Run & {
   points: Point[];
+  table_rows?: { source: number; cells: [string, string][] }[];
+  flagged: Point[];
   state: "answered" | "unknown" | "unavailable";
 };
 
@@ -99,6 +106,52 @@ function Answer({
       ) : (
         <p>{reply.answer}</p>
       )}
+      {reply.points.length > 0 && (
+        <small className="review-line">
+          {reply.generator} ·{" "}
+          {reply.points[0].literal
+            ? "Read directly from the coverage column"
+            : reply.points.every((p) => p.supported)
+              ? "Local review found support for each point"
+              : "Some claims could not be reviewed"}{" "}
+          <Hint text="A second local model call checks each point against its cited passage. Review important details yourself." />
+        </small>
+      )}
+      {!!reply.flagged?.length && (
+        <details className="flagged">
+          <summary>
+            {reply.flagged.length} possible unsupported{" "}
+            {reply.flagged.length === 1 ? "claim" : "claims"} withheld
+          </summary>
+          <p>
+            These statements failed the local review. Check the source before
+            using them.
+          </p>
+          {reply.flagged.map((p, i) => (
+            <p key={i}>
+              <mark>{point(p)}</mark>
+            </p>
+          ))}
+        </details>
+      )}
+      {reply.table_rows?.map((row) => (
+        <div className="evidence-table" key={row.source}>
+          <button
+            className="link"
+            onClick={() => open(reply.hits[row.source - 1])}
+          >
+            Table values [{row.source}] <ArrowUpRight />
+          </button>
+          <dl>
+            {row.cells.map(([name, value], i) => (
+              <div key={i}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
       {!!refs.length && (
         <div className="references">
           <small>{reply.points.length ? "Sources" : "Closest matches"}</small>
@@ -169,6 +222,7 @@ export function Ask({
   );
   const [replies, save] = useState<Reply[]>([]);
   const [input, edit] = useState("");
+  const [model, setModel] = useState(idx.chat);
   const [pending, wait] = useState("");
   const [error, fail] = useState("");
   const [files, expand] = useState(false);
@@ -211,6 +265,7 @@ export function Ask({
       const reply = await api<Reply>("ask", idx.revision, "POST", {
         question,
         source,
+        model,
         previous: replies.slice(-3).map((r) => r.request.question),
       });
       save((old) => [...old, reply]);
@@ -435,8 +490,19 @@ export function Ask({
                   {source ? <FileText /> : <Files />}
                   <span>{source || "All documents"}</span>
                 </button>
+                <select
+                  className="ask-model ml"
+                  aria-label="Local answer model"
+                  value={model}
+                  disabled={locked}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  {idx.models.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
                 <button
-                  className="primary ml submit-ask"
+                  className="primary submit-ask"
                   aria-label="Send question"
                   disabled={locked || !input.trim()}
                 >
