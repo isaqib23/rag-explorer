@@ -83,7 +83,7 @@ def order(scores, k):
     return [int(i) for i in np.argsort(-scores, kind="stable")[:k] if scores[i] > 0]
 
 
-def retrieve(idx, question, search):
+def retrieve(idx, question, search, *, vector=None, sources=None):
     start = time.perf_counter()
     steps = []
     edges = []
@@ -99,7 +99,8 @@ def retrieve(idx, question, search):
         )[:500]
         note("Rewrote the question for search.")
     encoded = time.perf_counter()
-    vector = idx.encode([query])[0]
+    if vector is None or search.rewrite:
+        vector = idx.encode([query])[0]
     if vector.shape != idx.matrix.shape[1:]:
         raise ValueError("Embedding dimensions changed. Rebuild the index.")
     scored = time.perf_counter()
@@ -108,7 +109,8 @@ def retrieve(idx, question, search):
     names = {
         d.name
         for d in idx.docs
-        if (not search.source or d.name == search.source)
+        if (sources is None or d.name in sources)
+        and (not search.source or d.name == search.source)
         and (not search.tag or d.tag == search.tag)
         and (not search.since or d.added >= search.since)
     }

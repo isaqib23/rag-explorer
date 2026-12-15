@@ -13,11 +13,12 @@ from uuid import uuid4
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
+from .agent import Comparison, Run
 from .assistant import Message, answer
 from .evaluation import GOLD, Evaluation, evaluate
 from .generation import (
@@ -468,6 +469,24 @@ class Query(Search):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
     ]
     groq: bool = False
+
+
+@app.post("/api/compare")
+async def compare(request: Request, body: Comparison, revision: str):
+    _, idx = await run_in_threadpool(resolve, request, revision)
+    run = Run(idx, body)
+
+    async def events():
+        stream = run.stream()
+        while not await request.is_disconnected():
+            line = await run_in_threadpool(next, stream, None)
+            if line is None:
+                break
+            yield line
+
+    return StreamingResponse(
+        events(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
+    )
 
 
 @app.post("/api/query")
