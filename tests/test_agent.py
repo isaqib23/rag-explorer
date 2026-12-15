@@ -28,7 +28,9 @@ def run(index, monkeypatch, *responses, **options):
         return next(calls)
 
     monkeypatch.setattr("backend.agent.chat", model)
-    req = Comparison(question="Orchid user@example.org", k=1, **options)
+    req = Comparison(
+        question="Which city ships Orchid user@example.org", k=1, **options
+    )
     events = [json.loads(line) for line in Run(index, req).stream()]
     assert events[-1]["kind"] == "done", events
     assert [e["title"] for e in events if e["kind"] == "start"] == [
@@ -136,3 +138,56 @@ def test_stopping_stream_does_not_schedule_more_work(index, monkeypatch):
     stream = Run(index, Comparison(mode="agentic", question="test")).stream()
     assert json.loads(next(stream))["kind"] == "start"
     stream.close()
+
+
+def test_table_value_does_not_prove_a_product_origin(index, monkeypatch):
+    first = dict(plan, tool="tables", query="Tokyo", source=2)
+    events = run(
+        index,
+        monkeypatch,
+        first,
+        dict(complete=True),
+        dict(complete=True),
+        dict(
+            points=[
+                dict(text="Orchid ships to Tokyo.", source=2),
+                dict(text="Tokyo costs 80.", source=1),
+            ]
+        ),
+        dict(supported=[True, True]),
+        mode="agentic",
+    )
+    assert [e["tool"] for e in events if "tool" in e] == ["tables", "bm25"]
+    assert [p["id"] for p in events[-1]["points"]] == [0, 1]
+    wrong = run(
+        index,
+        monkeypatch,
+        first,
+        dict(complete=True),
+        dict(complete=True),
+        dict(points=[dict(text="Orchid ships to Tokyo for 80.", source=1)]),
+        rounds=2,
+        mode="agentic",
+    )
+    assert not wrong[-1]["points"]
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_repeated_plan_rechecks_the_question_without_searching_again(
+    index, monkeypatch, complete
+):
+    again = dict(complete=False, query="Tokyo", tool="bm25")
+    answer = [draft, dict(supported=[True])] if complete else []
+    events = run(
+        index,
+        monkeypatch,
+        plan,
+        again,
+        again,
+        dict(complete=complete),
+        *answer,
+        mode="agentic",
+    )
+    assert events[-1]["searches"] == 2
+    assert bool(events[-1]["points"]) is complete
+    assert any(e["title"] == "Recheck question" for e in events)
