@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .agent import Comparison, Run
 from .assistant import Message, answer
+from .decomposition import Assessment, assess
 from .evaluation import GOLD, Evaluation, evaluate
 from .generation import (
     INSTRUCTION,
@@ -469,6 +470,12 @@ class Query(Search):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
     ]
     groq: bool = False
+
+
+@app.post("/api/compare/assess")
+def assess_comparison(request: Request, body: Assessment, revision: str):
+    _, idx = resolve(request, revision)
+    return assess(idx, body)
 
 
 @app.post("/api/compare")

@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .assistant import FORMAT, INSTRUCTIONS, Question, checked
+from .decomposition import confidence, split_question
 from .generation import chat, chat_models, protect
 from .index import Search, tokens
 from .retrieval import retrieve
@@ -19,7 +20,7 @@ logger = logging.getLogger("uvicorn.error")
 
 
 class Comparison(BaseModel):
-    mode: Literal["traditional", "agentic"]
+    mode: Literal["traditional", "decomposed", "agentic"]
     question: Question
     model: str = ""
     source: str = ""
@@ -250,6 +251,31 @@ class Run:
             tool=tool,
         )
 
+        if tool != "tables":
+            return hits, result["cosine"]
+
+    def split_search(self):
+        yield self.begin("Split question", "Identify standalone questions.")
+        parts = split_question(self.question, self.call)
+        yield self.event("step", "\n".join(parts), parts=parts)
+        weak = []
+        for part in parts:
+            hits, cosine = yield from self.search(
+                {"tool": self.req.method, "query": part, "source": 0}
+            )
+            if not confidence(part, hits, self.idx, cosine, self.req.method):
+                weak.append(part)
+        yield self.begin("Check matches", "Check each part separately.")
+        yield self.event(
+            "step",
+            "\n".join(weak) if weak else "Every part has a strong match.",
+            info="Weak matches · switching to the agent" if weak else "No agent needed",
+            weak=weak,
+        )
+        if weak:
+            self.context["weak_queries"] = weak
+        return weak
+
     def compose(self):
         if not self.ids:
             return []
@@ -285,7 +311,7 @@ Only state facts explicitly present in the individual passage you cite.""",
             if len(grounded) != len(points)
             else "",
         )
-        if self.req.mode == "agentic" and len(grounded) != len(points):
+        if self.req.mode != "traditional" and len(grounded) != len(points):
             return []
         return grounded
 
@@ -310,9 +336,27 @@ Only state facts explicitly present in the individual passage you cite.""",
             )
             return
 
+        if self.req.mode == "decomposed":
+            weak = yield from self.split_search()
+            if not weak:
+                points = yield from self.compose()
+                yield self.finish(
+                    "Answered without the agent"
+                    if points
+                    else "No supported answer from the separate searches",
+                    points,
+                )
+                return
+
         yield self.begin("Plan", "Identify the facts to look up and choose a tool.")
         plan = self.call(
-            PLAN + RULES,
+            PLAN
+            + RULES
+            + (
+                " Use the supplied passages. Focus on weak_queries and choose a different search."
+                if self.req.mode == "decomposed"
+                else ""
+            ),
             self.context,
             schema(
                 goals={"type": "array", "items": STRING, "minItems": 1, "maxItems": 4},
@@ -325,7 +369,9 @@ Only state facts explicitly present in the individual passage you cite.""",
         yield self.event(
             "step", "\n".join(goals), info="First tool · " + TOOLS[action["tool"]]
         )
-        seen = set()
+        seen = {self.search_key(a) for a in self.context["searches"]}
+        if self.search_key(action) in seen:
+            action["tool"] = "bm25" if action["tool"] == "hybrid" else "hybrid"
         for attempt in range(self.req.rounds):
             seen.add(self.search_key(action))
             yield from self.search(action)
@@ -363,7 +409,7 @@ Only state facts explicitly present in the individual passage you cite.""",
             )
             # A planner can get stuck pursuing an unnecessary subgoal. Check
             # the original question independently once, without planner context.
-            if not enough and repeated and len(seen) > 1 and self.ids and not missing:
+            if not enough and repeated and attempt > 0 and self.ids and not missing:
                 yield self.begin(
                     "Recheck question",
                     "Check the original question without the extra planning goals.",
