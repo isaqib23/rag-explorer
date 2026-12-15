@@ -76,7 +76,7 @@ def test_coverage_and_faithfulness_are_separate(idx, monkeypatch):
     def judge(system, data, **kwargs):
         if isinstance(data, dict):
             assert "citation" not in data
-            return {"covered": [True, False]}
+            return {"statement": 1 if "Orchid" in data["question"] else 0}
         assert data[0]["citation"] == "Orchid ships from Tokyo."
         return {"supported": [True]}
 
@@ -86,7 +86,9 @@ def test_coverage_and_faithfulness_are_separate(idx, monkeypatch):
         parts=["Where does Orchid ship from?", "How long to Paris?"],
         points=[{"text": "Orchid ships from Tokyo.", "id": 0}],
     )
-    assert assess(idx, req) == dict(covered=[True, False], supported=[True])
+    assert assess(idx, req) == dict(
+        covered=[True, False], supported=[True], matches=[1, 0]
+    )
     req.points[0].id = 10
     with pytest.raises(ValueError):
         assess(idx, req)

@@ -84,6 +84,14 @@ The agent can use vector, keyword, hybrid and graph search. When available, it c
 
 Each timeline shows operations as they start and finish. Time includes model loading and queueing on the shared Ollama server. Token totals cover the local chat calls, including planning and verification. **Stop both** cancels the streams and prevents further steps. A call already running in Ollama may finish. **Export trace** downloads a JSON file with the question, settings, decisions, chunk IDs and answers. Treat exports as private when using sensitive data.
 
+### Try query decomposition
+
+Enable **Include split questions** and select **Run all three** to add a middle option. Clear independent questions split locally using English punctuation and question words. For ambiguous compound questions, the local model can propose up to four parts. Each part uses the selected baseline method, source and hit count. The pipeline combines distinct matches and writes one answer.
+
+If any part lacks a strong match, the agent gets the existing evidence and the weak parts. Its search budget starts after the initial searches. A strong match needs at least half of the query terms after stop-word removal and cosine similarity of at least 0.35. BM25 only uses the word check. These are heuristic cutoffs. Try the same question at different hit counts, since splitting can retrieve more passages overall.
+
+Select **Check faithfulness** after a three-way run. The local model checks each question part against the full answer for coverage, then checks each answer point against its own citation for faithfulness. An abstention has no points to score. These model estimates can be wrong. Review calls are excluded from the displayed run times and token counts. **Export trace** includes the individual verdicts.
+
 ## Workbench
 
 Open **RAG Explorer → Workbench**. All three tools use the selected workspace. Choose a single source to narrow the search.

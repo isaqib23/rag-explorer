@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bot,
+  Split,
   Check,
   CircleAlert,
   Download,
@@ -12,16 +13,39 @@ import {
   Square,
   Timer,
 } from "lucide-react";
-import { download, headers, methods, number, time, type Index } from "./core";
+import {
+  api,
+  download,
+  headers,
+  methods,
+  number,
+  time,
+  type Index,
+} from "./core";
 import { Hint } from "./Guide";
 import "./compare.css";
 
-const modes = ["traditional", "agentic"] as const;
+const modes = ["traditional", "decomposed", "agentic"] as const;
+const pair = ["traditional", "agentic"] as const;
+type Review = { covered: boolean[]; supported: boolean[] };
+function Result({ label, flags }: { label: string; flags: boolean[] }) {
+  return (
+    <div>
+      <span>{label}</span>
+      <b>
+        {flags.length
+          ? flags.filter(Boolean).length + " / " + flags.length
+          : "N/A"}
+      </b>
+    </div>
+  );
+}
 type Mode = (typeof modes)[number];
 type Settings = {
   question: string;
   k: number;
   rounds: number;
+  split: boolean;
   source: string;
   model: string;
   method: keyof typeof methods;
@@ -30,6 +54,7 @@ type TraceEvent = {
   kind: "start" | "step" | "done" | "error";
   title: string;
   detail: string;
+  parts?: string[];
   info?: string;
   hits?: number[];
   points?: { text: string; id: number }[];
@@ -43,6 +68,8 @@ type Session = {
   settings: Settings;
   traditional: Lane;
   agentic: Lane;
+  decomposed: Lane;
+  reviews?: Partial<Record<Mode, Review>>;
 };
 function finished(lane: Lane) {
   const last = lane.events.at(-1);
@@ -107,13 +134,21 @@ function Timeline({
   lane,
   mode,
   clock,
+  review,
 }: Shared & {
   lane?: Lane;
   mode: Mode;
   clock: number;
+  review?: Review;
 }) {
   const agent = mode === "agentic";
-  const Icon = agent ? Bot : Search;
+  const split = mode === "decomposed";
+  const Icon = agent ? Bot : split ? Split : Search;
+  const title = agent
+    ? "Agentic RAG"
+    : split
+      ? "Split questions"
+      : "Traditional RAG";
   const events = lane?.events ?? [];
   const last = events.at(-1);
   const fault = lane?.failure || (last?.kind === "error" && last.detail);
@@ -159,20 +194,19 @@ function Timeline({
     );
   }
   return (
-    <section
-      aria-label={agent ? "Agentic RAG" : "Traditional RAG"}
-      className={"card rag-lane " + mode}
-    >
+    <section aria-label={title} className={"card rag-lane " + mode}>
       <div className="lane-heading">
         <div className="lane-mark">
           <Icon />
         </div>
         <div>
-          <h2>{agent ? "Agentic RAG" : "Traditional RAG"}</h2>
+          <h2>{title}</h2>
           <small>
             {agent
               ? "Plans, searches and checks evidence"
-              : "One search and one answer"}
+              : split
+                ? "One search per part, then check matches"
+                : "One search and one answer"}
           </small>
         </div>
         <span className={"lane-badge " + status.toLowerCase()} role="status">
@@ -200,7 +234,9 @@ function Timeline({
         <div className="lane-preview">
           {(agent
             ? ["Plan", "Search", "Verify", "Answer"]
-            : ["Embed", "Search", "Answer"]
+            : split
+              ? ["Split", "Search", "Check"]
+              : ["Embed", "Search", "Answer"]
           ).map((label, i) => (
             <div key={label}>
               {i !== 0 && <ArrowRight />}
@@ -210,7 +246,9 @@ function Timeline({
           <p>
             {agent
               ? "If a fact is missing, the agent can switch tools and search again. Each claim is checked against its citation."
-              : "The model answers from the first set of matches. Open a passage to see exactly what the search returned."}
+              : split
+                ? "Search each part separately. Only weak results trigger an agent."
+                : "The model answers from the first set of matches. Open a passage to see exactly what the search returned."}
           </p>
         </div>
       ) : (
@@ -252,6 +290,12 @@ function Timeline({
               </div>
             )}
           </div>
+          {review && (
+            <div className="rag-review">
+              <Result label="Parts answered" flags={review.covered} />
+              <Result label="Cited points supported" flags={review.supported} />
+            </div>
+          )}
           <div className="trace-title">
             <b>Step history</b>
             <small>{trail.length} completed</small>
@@ -313,12 +357,40 @@ export function Compare({
     model: idx.chat,
     k: 3,
     rounds: 3,
+    split: false,
     method: "hybrid",
   });
   const [session, setSession] = useState<Session>();
   const [clock, tick] = useState(0);
   const controller = useRef<AbortController | null>(null);
-  const running = !!session && modes.some((mode) => !finished(session[mode]));
+  const [scoring, score] = useState(false);
+  const [scoreError, report] = useState("");
+  const visible = (session?.settings.split ?? settings.split) ? modes : pair;
+  const running = !!session && visible.some((mode) => !finished(session[mode]));
+  const parts = session?.decomposed.events.find((e) => e.parts)?.parts;
+  async function assess() {
+    if (!session || !parts || scoring || running) return;
+    score(true);
+    report("");
+    try {
+      const reviews: Partial<Record<Mode, Review>> = {};
+      for (const mode of visible) {
+        const last = session[mode].events.at(-1);
+        if (last?.kind !== "done") continue;
+        reviews[mode] = await api<Review>(
+          "compare/assess",
+          idx.revision,
+          "POST",
+          { model: session.settings.model, parts, points: last.points },
+        );
+      }
+      setSession({ ...session, reviews });
+    } catch (e) {
+      report((e as Error).message);
+    } finally {
+      score(false);
+    }
+  }
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!running) return;
@@ -330,16 +402,19 @@ export function Compare({
     edit((s) => ({ ...s, ...patch }));
   }
   function run() {
-    if (running || !settings.question.trim() || !idx.chunks.length) return;
+    if (scoring || running || !settings.question.trim() || !idx.chunks.length)
+      return;
     const ctrl = new AbortController();
     controller.current = ctrl;
     tick(0);
+    report("");
     setSession({
       settings,
       traditional: { events: [] },
       agentic: { events: [] },
+      decomposed: { events: [] },
     });
-    for (const mode of modes) {
+    for (const mode of settings.split ? modes : pair) {
       function append(event?: TraceEvent, failure?: string) {
         if (ctrl.signal.aborted) return;
         setSession(
@@ -365,7 +440,7 @@ export function Compare({
     setSession((prev) => {
       if (!prev) return prev;
       const next = { ...prev };
-      for (const mode of modes)
+      for (const mode of visible)
         if (!finished(prev[mode]))
           next[mode] = { ...prev[mode], stopped: true };
       return next;
@@ -411,15 +486,18 @@ export function Compare({
               }}
               className="secondary"
             >
-              <Square /> Stop both
+              <Square /> {settings.split ? "Stop all" : "Stop both"}
             </button>
           ) : (
             <button
               type="submit"
               className="primary"
-              disabled={!settings.question.trim() || !idx.chunks.length}
+              disabled={
+                scoring || !settings.question.trim() || !idx.chunks.length
+              }
             >
-              <GitCompareArrows /> Run both
+              <GitCompareArrows />{" "}
+              {settings.split ? "Run all three" : "Run both"}
             </button>
           )}
         </div>
@@ -490,6 +568,25 @@ export function Compare({
             </select>
           </label>
         </fieldset>
+        <div className="split-control">
+          <label>
+            <input
+              type="checkbox"
+              checked={settings.split}
+              disabled={running || scoring}
+              onChange={(e) => {
+                update({ split: e.target.checked });
+                report("");
+                setSession(undefined);
+              }}
+            />{" "}
+            Include split questions
+          </label>
+          <Hint text="Each part uses the selected search method. A weak match triggers the agent with its own search limit. Confidence uses word overlap and vector similarity, not a guarantee of correctness." />
+          <small>
+            Search each part first. Use the agent only for weak matches.
+          </small>
+        </div>
       </form>
       <div className="compare-note">
         {!idx.chunks.length ? (
@@ -522,6 +619,11 @@ export function Compare({
         ) : (
           <small>Both runs use the same local model and documents.</small>
         )}
+        {session && !running && parts && (
+          <button className="secondary" disabled={scoring} onClick={assess}>
+            {scoring ? "Checking…" : "Check faithfulness"}
+          </button>
+        )}
         {session && !running && (
           <button
             className="secondary"
@@ -533,14 +635,23 @@ export function Compare({
           </button>
         )}
       </div>
-      <div className="rag-lanes">
-        {modes.map((mode) => (
+      {scoreError && <p role="alert">{scoreError}</p>}
+      {session?.reviews && (
+        <p className="score-help">
+          Local model estimates. Coverage counts answered parts. Faithfulness
+          counts points supported by their cited passage. Review calls are
+          excluded from run totals.
+        </p>
+      )}
+      <div className={"rag-lanes" + (visible.length === 3 ? " triple" : "")}>
+        {visible.map((mode) => (
           <Timeline
             key={mode}
             idx={idx}
             open={open}
             mode={mode}
             lane={session?.[mode]}
+            review={session?.reviews?.[mode]}
             clock={clock}
           />
         ))}

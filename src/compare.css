@@ -392,3 +392,82 @@
     margin: 14px;
   }
 }
+.split-control,
+.split-control label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.split-control {
+  margin-top: 16px;
+}
+.compare-form .split-control label {
+  display: flex;
+  font-size: 13px;
+  color: var(--purple);
+  cursor: pointer;
+}
+.split-control input {
+  accent-color: var(--purple);
+}
+.rag-lane.decomposed {
+  --accent: #087861;
+  --tint: #e7f9f4;
+}
+.rag-review {
+  margin: 0 20px 18px;
+  font-size: 13px;
+}
+.rag-review div {
+  display: flex;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rag-review b {
+  color: var(--accent);
+}
+.score-help {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.compare-note > div:first-child {
+  flex: 1;
+}
+@media (min-width: 1050px) {
+  .rag-lanes.triple {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .triple .lane-heading {
+    padding: 16px 12px;
+    gap: 8px;
+  }
+  .triple .lane-stats {
+    padding: 12px 4px;
+    font-size: 12px;
+  }
+  .triple .lane-heading h2 {
+    font-size: 16px;
+  }
+  .triple .lane-mark {
+    width: 32px;
+    height: 32px;
+  }
+  .triple .lane-badge {
+    font-size: 11px;
+    padding: 5px 6px;
+  }
+}
+@media (max-width: 1049px) {
+  .rag-lanes.triple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .compare-note > div:first-child {
+    flex-basis: 100%;
+  }
+}

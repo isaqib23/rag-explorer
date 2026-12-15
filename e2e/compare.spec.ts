@@ -54,3 +54,34 @@ test("compare a two-part question, inspect a match and export both traces", asyn
   await page.setViewportSize({ width: 390, height: 820 });
   expect(await page.locator("body").evaluate((el) => el.scrollWidth)).toBe(390);
 });
+
+test("split questions use separate searches and optional local scoring", async ({
+  page,
+}) => {
+  await page.goto("/#compare");
+  await page.getByRole("button", { name: /Try a two-part question/ }).click();
+  await page.getByLabel("Include split questions").check();
+  await page.getByRole("button", { name: "Run all three" }).click();
+  const split = page.locator(".decomposed");
+  await expect(split.locator(".trace-step").first()).toContainText(
+    "Split question",
+  );
+  await expect(
+    split.locator(".trace-step").filter({ hasText: "Hybrid search" }).first(),
+  ).toBeVisible();
+  await expect(
+    split.locator(".trace-step").filter({ hasText: "Hybrid search" }),
+  ).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Export trace" })).toBeVisible({
+    timeout: 45000,
+  });
+  if (process.env.TEST_OLLAMA) {
+    await page.getByRole("button", { name: "Check faithfulness" }).click();
+    await expect(page.locator(".rag-review")).toHaveCount(3, {
+      timeout: 25000,
+    });
+    await expect(split.locator(".rag-review")).toContainText(
+      "Cited points supported",
+    );
+  }
+});
