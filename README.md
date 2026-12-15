@@ -68,6 +68,22 @@ Open [RAG Explorer](http://127.0.0.1:8792/#explorer) and choose **Playground**.
 
 ![Evaluation with six chunking trials, the prior run and question-level metrics](docs/evaluation.png)
 
+## Compare traditional and agentic RAG
+
+Open [Compare RAG](http://127.0.0.1:8792/#compare) with Ollama running. In the starter workspace, select **Try a two-part question with one hit per search** and **Run both**. Watch what happens when the first passage answers only one part. Then increase **Hits per search** to three and run again. Sometimes a single search finds everything the agent needs.
+
+Both sides start together with the same question, local model, workspace revision, document selection and number of hits per search. This view has its own controls and leaves Playground settings unchanged.
+
+| Traditional RAG | Agentic RAG |
+| --- | --- |
+| Searches once with the chosen ranking method. | Plans evidence goals and chooses the tool, query and optional document for each search. |
+| Generates cited points from those matches. | Checks for missing evidence, can change tools and checks each draft claim against its cited passage. |
+| Stops after the first answer attempt. | Stops when checks pass, when the next search repeats or after one to five searches. Can return an inconclusive result. |
+
+The agent can use vector, keyword, hybrid and graph search. When available, it can search imported web pages and use SQLite full-text search over imported table rows. The tools stay within the selected workspace and source scope. The agent cannot browse arbitrary URLs or execute model-written SQL. Its context keeps up to ten passages, each limited to 850 characters. Model checks and name matching can miss errors or reject relevant evidence. Open passage numbers to check the sources yourself.
+
+Each timeline shows operations as they start and finish. Time includes model loading and queueing on the shared Ollama server. Token totals cover the local chat calls, including planning and verification. **Stop both** cancels the streams and prevents further steps. A call already running in Ollama may finish. **Export trace** downloads a JSON file with the question, settings, decisions, chunk IDs and answers. Treat exports as private when using sensitive data.
+
 ## Workbench
 
 Open **RAG Explorer → Workbench**. All three tools use the selected workspace. Choose a single source to narrow the search.
@@ -167,7 +183,7 @@ pnpm build
 CHROME_CHANNEL=chrome pnpm test:e2e
 ```
 
-The browser suite serves the built UI on port 18791 with an isolated database and offline embeddings. For bundled Chromium, use `pnpm exec playwright install chromium` and `pnpm test:e2e`.
+The browser suite serves the built UI on port 18791 with an isolated database and offline embeddings. Set `TEST_OLLAMA=1` for additional checks of live agent decisions and cancellation with a running local model. For bundled Chromium, use `pnpm exec playwright install chromium` and `pnpm test:e2e`.
 
 ### Reproduce a retrieval benchmark
 
@@ -188,6 +204,7 @@ On the starter set with all-minilm, 64-word sections, 12-word overlap and five r
 | File and web imports | [ingest.py](backend/ingest.py), [pdf.py](backend/pdf.py), [webpages.py](backend/webpages.py) |
 | Persistence and jobs | [storage.py](backend/storage.py), [jobs.py](backend/jobs.py), [main.py](backend/main.py) |
 | Embeddings and search | [index.py](backend/index.py), [retrieval.py](backend/retrieval.py) |
+| Live RAG comparison | [Compare.tsx](src/Compare.tsx), [agent.py](backend/agent.py) |
 | Workbench | [Workbench.tsx](src/Workbench.tsx), [knowledge.py](backend/knowledge.py) |
 | Reading and table extraction | [Reading.tsx](src/Reading.tsx), [tables.py](backend/tables.py) |
 | Local document chat | [Ask.tsx](src/Ask.tsx), [assistant.py](backend/assistant.py) |

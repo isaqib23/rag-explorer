@@ -18,6 +18,7 @@ import {
   UserRound,
   FolderOpen,
   ScanSearch,
+  GitCompareArrows,
   History as HistoryIcon,
   Layers,
   ListFilter,
@@ -47,6 +48,7 @@ import {
   type Options,
   type Run,
 } from "./core";
+import { Compare } from "./Compare";
 import { Workbench } from "./Workbench";
 import { Ask } from "./Ask";
 import { Evaluate } from "./Lab";
@@ -68,6 +70,7 @@ const tabs = [
   ["Evaluation", Activity],
   ["History", HistoryIcon],
   ["Workbench", Network],
+  ["Compare RAG", GitCompareArrows],
 ] as const;
 const titles = {
   account: "Local account",
@@ -89,11 +92,20 @@ const steps = [
   "Inspect the context, time, cost and evidence behind the answer.",
 ];
 function App() {
+  const [compared, compare] = useState(location.hash === "#compare");
   const [visited, visit] = useState(false);
-  const [expert, mode] = useState(location.hash === "#explorer");
+  const [expert, mode] = useState(location.hash === "#explorer" || compared);
   const [initialSource, scope] = useState("");
   useEffect(() => {
-    const sync = () => mode(location.hash === "#explorer");
+    const sync = () => {
+      if (location.hash === "#compare") {
+        compare(true);
+        go(5);
+        mode(true);
+      } else {
+        mode(location.hash === "#explorer");
+      }
+    };
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
@@ -102,7 +114,7 @@ function App() {
     location.hash = showExpert ? "explorer" : "ask";
     window.scrollTo(0, 0);
   }
-  const [page, go] = useState(0);
+  const [page, go] = useState(compared ? 5 : 0);
   const [idx, setIndex] = useState<Index>();
   const [opts, setOpts] = useState(defaults);
   const [q, change] = useState("");
@@ -157,7 +169,7 @@ function App() {
       reset(d);
       if (d.sources.includes("RAG_Fundamentals.md") && d.sources.length === 5) {
         change(d.golden[0].question);
-        if (expert) await ask(d, d.golden[0].question, defaults);
+        if (expert && page === 0) await ask(d, d.golden[0].question, defaults);
       }
     });
   }, []);
@@ -305,19 +317,28 @@ function App() {
         </div>
         {expert && (
           <nav aria-label="Explorer tools" className="container tool-nav">
-            {tabs.map(([title, Icon], i) => (
-              <button
-                key={title}
-                onClick={() => {
-                  if (i === 4) visit(true);
-                  go(i);
-                }}
-                className={i === page ? "active" : ""}
-              >
-                <Icon />
-                {title}
-              </button>
-            ))}
+            {[0, 5, 1, 2, 3, 4].map((i) => {
+              const [title, Icon] = tabs[i];
+              return (
+                <button
+                  key={title}
+                  onClick={() => {
+                    if (i === 4) visit(true);
+                    if (i === 5) compare(true);
+                    history.replaceState(
+                      null,
+                      "",
+                      i === 5 ? "#compare" : "#explorer",
+                    );
+                    go(i);
+                  }}
+                  className={i === page ? "active" : ""}
+                >
+                  <Icon />
+                  {title}
+                </button>
+              );
+            })}
           </nav>
         )}
       </header>
@@ -354,7 +375,12 @@ function App() {
         </div>
         <div hidden={!expert}>
           <div className="title row">
-            <h1>{tabs[page][0]}</h1>
+            <h1>
+              {page === 5 ? "Traditional vs. agentic RAG" : tabs[page][0]}
+            </h1>
+            {page === 5 && (
+              <Hint text="Run one question through two pipelines. The traditional side searches once. The agent chooses a tool and can search again until it finds enough evidence or reaches your limit." />
+            )}
             {page === 0 && (
               <Hint text="Ask a question, open a source number in the answer and check the matching words. The pipeline below shows how it worked." />
             )}
@@ -364,14 +390,16 @@ function App() {
                 {busy}
               </span>
             )}
-            <button
-              className="secondary ml"
-              disabled={!!busy}
-              onClick={() => show("settings")}
-            >
-              <SlidersHorizontal />
-              Pipeline settings
-            </button>
+            {page !== 5 && (
+              <button
+                className="secondary ml"
+                disabled={!!busy}
+                onClick={() => show("settings")}
+              >
+                <SlidersHorizontal />
+                Pipeline settings
+              </button>
+            )}
           </div>
           {expert && page === 0 && (
             <>
@@ -683,6 +711,11 @@ function App() {
               />
             )}
           </div>
+          <div hidden={page !== 5}>
+            {compared && (
+              <Compare key={d.revision} idx={d} question={q} open={show} />
+            )}
+          </div>
           {page === 3 && <History runs={runs} restore={restore} />}
         </div>
       </main>
@@ -715,7 +748,11 @@ function App() {
             </>
           )}
           {typeof panel === "number" && (
-            <Inspector idx={d} id={panel} run={page === 4 ? null : run} />
+            <Inspector
+              idx={d}
+              id={panel}
+              run={page === 4 || page === 5 ? null : run}
+            />
           )}
           {panel === "examples" &&
             d.golden.map((g) => (
@@ -770,6 +807,11 @@ function App() {
                 Click any pipeline step to see what happens there. Run a query
                 and follow the lines to its sources. Open a ranked chunk to see
                 its similarity calculation.
+              </p>
+              <p>
+                In Compare RAG, run both pipelines on the same question. Click a
+                passage number to check the source. Try one hit per search on a
+                two-part question to see when the agent needs a second search.
               </p>
               <p>
                 Try another retrieval method in Pipeline settings and compare
