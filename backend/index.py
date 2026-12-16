@@ -32,7 +32,7 @@ class Config(BaseModel):
 
 
 class Search(BaseModel):
-    path: Literal["direct", "graph", "multi", "corrective", "agent"] = "direct"
+    path: Literal["direct", "graph", "multi", "corrective", "agent", "split"] = "direct"
     minimum: float = Field(default=0, ge=0, le=1)
     tag: str = ""
     since: str = ""
@@ -263,4 +263,8 @@ class Index:
     def rank(self, question, search):
         if not self.chunks:
             raise ValueError("Add documents before querying.")
+        if search.path == "split":
+            from .decomposition import retrieve_split
+
+            return retrieve_split(self, question, search)
         return retrieve(self, question, search)

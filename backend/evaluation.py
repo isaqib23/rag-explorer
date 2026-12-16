@@ -80,6 +80,8 @@ def evaluate(index, request, progress=None):
             progress(j)
         question = row["question"]
         result = index.rank(question, request)
+        split_usage = result.get("split_usage", {})
+        total_tokens += split_usage.get("input", 0) + split_usage.get("output", 0)
         hits = result["hits"]
         missing = set(row["relevant"]) - set(hits)
         if missing:
@@ -95,6 +97,8 @@ def evaluate(index, request, progress=None):
                 reason = "This passage was outside the source, date or tag filters."
             elif request.minimum and result["cosine"][best] < request.minimum:
                 reason = "The minimum cosine threshold excluded this passage."
+            elif result.get("parts") and not score:
+                reason = "Outside the shortlist for each part. Inspect the separate searches and their filters."
             elif score > 0:
                 rank = 1 + sum(
                     v > score or (v == score and i < best)

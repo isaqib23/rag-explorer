@@ -1,6 +1,8 @@
 """Split independent questions and assess each initial retrieval separately."""
 
 import re
+import time
+from itertools import zip_longest
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +51,78 @@ def split_question(question, call):
     ):
         return [question]
     return list(dict.fromkeys(protect(p.strip()[:1000], True) for p in proposed))
+
+
+def retrieve_split(idx, question, search):
+    """Search each part independently and use a single shared prompt budget."""
+    start = time.perf_counter()
+    usage = {"input": 0, "output": 0}
+
+    def plan(system, data, schema):
+        return chat(system, data, schema, usage)
+
+    parts = split_question(protect(question, search.mask), plan)
+    split_ms = (time.perf_counter() - start) * 1000
+    direct = search.model_copy(update={"path": "direct"})
+    if len(parts) < 2:
+        result = idx.rank(question, direct)
+        result["steps"].insert(0, "One question detected. Used one search.")
+        result["timings"] = {"Split": split_ms, **result["timings"]}
+        result["split_usage"] = usage
+        return result
+
+    # Keep the full question's vector and baseline signals for the visualizations.
+    baseline = direct.model_copy(update={"rewrite": False, "rerank": False})
+    result = idx.rank(question, baseline)
+    timings = {"Split": split_ms, "Overview": sum(result["timings"].values())}
+    rows = []
+    for part in parts:
+        found = idx.rank(part, direct)
+        for stage, ms in found["timings"].items():
+            timings[stage] = timings.get(stage, 0) + ms
+        rows.append(
+            dict(
+                question=part,
+                rewritten=found["rewritten"],
+                hits=found["hits"],
+                reranking=found["reranking"],
+            )
+        )
+
+    # Scores for different questions need not be comparable. Preserve each
+    # leader first, then alternate by rank and include shared passages once.
+    lists = [row["hits"] for row in rows]
+    leaders = {ids[0] for ids in lists if ids}
+    if len(leaders) > search.k:
+        raise ValueError(
+            f"Choose Top K of at least {len(leaders)} to keep the best match for each part."
+        )
+    merged = list(
+        dict.fromkeys(
+            i for group in zip_longest(*lists) for i in group if i is not None
+        )
+    )
+    hits = merged[: search.k]
+    scores = [0.0] * len(idx.chunks)
+    for rank, i in enumerate(merged, 1):
+        scores[i] = 1 / rank
+    for row in rows:
+        row["kept"] = [i for i in row["hits"] if i in hits]
+    steps = [
+        f"Searched {len(parts)} parts separately. Kept {len(hits)} distinct passages in rank order across parts.",
+        "The vector map and baseline rankings show the original question. Final scores are reciprocal merged ranks.",
+    ]
+    steps.extend(f"No match for “{r['question']}”." for r in rows if not r["hits"])
+    result.update(
+        hits=hits,
+        scores=scores,
+        score_kind="Split search",
+        steps=steps,
+        parts=rows,
+        split_usage=usage,
+        timings=timings,
+    )
+    return result
 
 
 def confidence(query, hits, idx, cosine, method):
