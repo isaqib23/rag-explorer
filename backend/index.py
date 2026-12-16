@@ -39,7 +39,7 @@ class Search(BaseModel):
     source: str = ""
     rewrite: bool = False
     parent: bool = False
-    rerank: bool = False
+    rerank: bool | Literal["cross"] = False
     mask: bool = False
     local: bool = False
     k: int = Field(default=5, ge=1, le=20)

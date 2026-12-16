@@ -170,3 +170,44 @@ def test_only_image_pages_use_ocr(monkeypatch):
     doc = read_document("mixed.pdf", b"%PDF-1.6")
     assert calls == [2]
     assert doc.sections == [("Page 1", "selectable"), ("Page 2 · OCR", "recognized")]
+
+
+def test_cross_encoder_reranks_only_the_filtered_shortlist(monkeypatch):
+    docs = [
+        read_document("other.txt", b"orchid orchid orchid"),
+        read_document(
+            "plants.txt",
+            b"\n\n".join(f"orchid variety {i}".encode() for i in range(25)),
+        ),
+    ]
+    idx = Index(docs, Config(model="local-tfidf"))
+    opts = Search(method="bm25", source="plants.txt", k=3, rerank="cross")
+    seen = []
+
+    def score(question, passages):
+        assert question == "orchid"
+        seen.extend(passages)
+        return np.arange(1, len(passages) + 1) / 100
+
+    monkeypatch.setattr("backend.retrieval.pair_scores", score)
+    result = idx.rank("orchid", opts)
+    assert seen == [c.text for c in idx.chunks[1:21]]
+    assert result["hits"] == [20, 19, 18]
+    assert result["rankings"]["bm25"] == [1, 2, 3]
+    assert result["reranking"]["candidates"] == list(range(1, 21))
+    assert result["timings"]["Rerank"] >= 0
+    assert result["scores"][0] == result["scores"][21] == 0
+    assert not idx.rank("unrelated", opts)["hits"]
+    assert len(seen) == 20
+
+
+def test_local_cross_encoder_pairs():
+    from backend.cross_encoder import DIRECTORY, pair_scores
+
+    if not (DIRECTORY / "model.onnx").exists():
+        pytest.skip("Run python -m backend.cross_encoder to install the model")
+    scores = pair_scores(
+        "Where is Paris?", ["Paris is in France.", "lunar orbit " * 800] * 3
+    )
+    assert len(scores) == 6
+    assert min(scores[::2]) > max(scores[1::2])

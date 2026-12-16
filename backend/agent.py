@@ -16,7 +16,7 @@ from .assistant import FORMAT, INSTRUCTIONS, Question, checked
 from .decomposition import confidence, split_question
 from .generation import chat, chat_models, protect
 from .index import Search, tokens
-from .retrieval import retrieve
+from .retrieval import rerank_pairs, retrieve
 from .step_limits import deadline, remaining
 
 logger = logging.getLogger("uvicorn.error")
@@ -31,6 +31,7 @@ class Comparison(BaseModel):
     rounds: int = Field(3, ge=1, le=5)
     step_seconds: int = Field(60, ge=1, le=120)
     cache: bool = False
+    cross_encoder: bool = False
     method: Literal["cosine", "bm25", "hybrid"] = "hybrid"
 
 
@@ -214,6 +215,7 @@ class Run:
             name,
             tool,
             self.req.k,
+            self.req.cross_encoder,
             hashlib.sha256(query.encode()).digest(),
         )
         cached = self.idx.retrieval_cache.get(key) if self.req.cache else None
@@ -228,6 +230,7 @@ class Run:
         yield self.begin(label, query)
         self.context["searches"].append(action)
         scores = {}
+        reranking = None
         if cached is not None:
             hits, scores = cached
             self.cache_hits += 1
@@ -235,11 +238,15 @@ class Run:
             hits = table_search(
                 [r for r in self.rows if not name or r.source == name],
                 query,
-                self.req.k,
+                20 if self.req.cross_encoder else self.req.k,
             )
+            if self.req.cross_encoder and hits:
+                reranking = rerank_pairs(self.idx, query, hits)
+                hits = reranking["ranked"][: self.req.k]
         else:
             opts = Search(
                 k=self.req.k,
+                rerank="cross" if self.req.cross_encoder else False,
                 source=name,
                 path="graph" if tool == "graph" else "direct",
                 method=tool if tool in ("cosine", "bm25") else "hybrid",
@@ -252,6 +259,7 @@ class Run:
                 sources=self.web if tool == "web" else None,
             )
             hits = result["hits"]
+            reranking = result["reranking"]
             scores = {i: result["cosine"][i] for i in hits}
         if self.req.cache and cached is None:
             remaining(self.req.step_seconds)
@@ -272,12 +280,18 @@ class Run:
         }
         lookup_ms = (time.monotonic() - started) * 1000
         self.retrieval_ms += lookup_ms
+        info = (
+            f"{len(hits)} {'match' if len(hits) == 1 else 'matches'} · {len(new)} new"
+        )
+        if reranking:
+            info += f" · Reranked {len(reranking['candidates'])} in {reranking['ms']:.1f} ms"
         yield self.event(
             "step",
             query,
             cache="hit" if cached is not None else "miss" if self.req.cache else "off",
             lookup_ms=round(lookup_ms, 3),
-            info=f"{len(hits)} {'match' if len(hits) == 1 else 'matches'} · {len(new)} new",
+            info=info,
+            reranking=reranking,
             hits=hits,
             tool=tool,
         )

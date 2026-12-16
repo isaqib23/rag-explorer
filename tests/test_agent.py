@@ -260,3 +260,29 @@ def test_slow_step_stops_before_next_search(index, monkeypatch):
         assert events[-1]["searches"] == 0 and remaining(60) == 60
 
     asyncio.run(collect())
+
+
+def test_cross_encoder_cached_separately(index, monkeypatch):
+    import numpy as np
+
+    monkeypatch.setattr("backend.agent.chat", lambda *a, **kw: draft)
+    calls = []
+
+    def score(question, passages):
+        calls.append(len(passages))
+        return np.full(len(passages), 0.5)
+
+    monkeypatch.setattr("backend.retrieval.pair_scores", score)
+    for enabled, status in [(False, "miss"), (True, "miss"), (True, "hit")]:
+        req = Comparison(
+            question="Orchid",
+            mode="traditional",
+            cache=True,
+            cross_encoder=enabled,
+            k=1,
+        )
+        event = next(e for e in Run(index, req).run() if e.get("tool"))
+        assert event["cache"] == status
+        assert len(event["hits"]) == 1
+        assert bool(event["reranking"]) == (enabled and status == "miss")
+    assert calls == [2]

@@ -6,6 +6,7 @@ from collections import Counter
 
 import numpy as np
 
+from .cross_encoder import pair_scores
 from .generation import chat
 
 
@@ -81,6 +82,18 @@ def unit(scores):
 
 def order(scores, k):
     return [int(i) for i in np.argsort(-scores, kind="stable")[:k] if scores[i] > 0]
+
+
+def rerank_pairs(idx, question, candidates):
+    start = time.perf_counter()
+    scores = pair_scores(question, [idx.chunks[i].text for i in candidates])
+    ranked = sorted(range(len(candidates)), key=lambda j: -scores[j])
+    return dict(
+        candidates=candidates,
+        scores=scores.tolist(),
+        ranked=[candidates[j] for j in ranked],
+        ms=(time.perf_counter() - start) * 1000,
+    )
 
 
 def retrieve(idx, question, search, *, vector=None, sources=None):
@@ -176,7 +189,18 @@ def retrieve(idx, question, search, *, vector=None, sources=None):
         extra = np.where(mask, idx.matrix @ idx.encode([follow])[0], 0)
         scores = 0.6 * unit(scores) + 0.4 * unit(extra)
         note("Second search: " + follow)
-    if search.rerank and np.any(scores > 0):
+    reranking = None
+    if search.rerank == "cross" and np.any(scores > 0):
+        score_kind = "Cross-encoder"
+        candidates = order(scores, 20)
+        reranking = rerank_pairs(idx, question, candidates)
+        scores = np.zeros(len(scores))
+        scores[candidates] = reranking["scores"]
+        note(
+            f"MiniLM scored {len(candidates)} question–passage pairs locally. "
+            f"Kept the best {min(search.k, len(candidates))}."
+        )
+    elif search.rerank and np.any(scores > 0):
         score_kind = "Reranked"
         candidates = order(scores, max(12, search.k * 2))
         # A second local encoder scores the shortlist without contextual prefixes.
@@ -190,7 +214,7 @@ def retrieve(idx, question, search, *, vector=None, sources=None):
         secondary[candidates] = rows[1:] @ rows[0]
         scores = 0.3 * unit(scores) + 0.7 * unit(secondary)
         note(f"Reranked {len(candidates)} candidates with {alt}.")
-    hits = order(scores, search.k)
+    hits = reranking["ranked"][: search.k] if reranking else order(scores, search.k)
     if not hits:
         note(
             "No passages passed. Check the filters, minimum score or missing evidence."
@@ -202,6 +226,7 @@ def retrieve(idx, question, search, *, vector=None, sources=None):
         hits=hits,
         scores=scores.tolist(),
         score_kind=score_kind,
+        reranking=reranking,
         rankings=rankings,
         cosine=similarity.tolist(),
         bm25=bm.tolist(),
@@ -215,7 +240,8 @@ def retrieve(idx, question, search, *, vector=None, sources=None):
         timings={
             "Rewrite": (encoded - start) * 1000,
             "Embedding": (scored - encoded) * 1000,
-            "Search": (now - scored) * 1000,
+            "Search": (now - scored) * 1000 - (reranking["ms"] if reranking else 0),
+            **({"Rerank": reranking["ms"]} if reranking else {}),
         },
     )
 

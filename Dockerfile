@@ -17,6 +17,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
+COPY backend/cross_encoder.py backend/step_limits.py backend/
+RUN .venv/bin/python -m backend.cross_encoder
 COPY backend backend
 COPY --from=frontend /app/dist dist
 USER 10001
