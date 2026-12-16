@@ -1,5 +1,7 @@
 """Bounded, local RAG runs. Each yield is one observable change in the trace."""
 
+import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -15,6 +17,7 @@ from .decomposition import confidence, split_question
 from .generation import chat, chat_models, protect
 from .index import Search, tokens
 from .retrieval import retrieve
+from .step_limits import deadline, remaining
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -26,6 +29,8 @@ class Comparison(BaseModel):
     source: str = ""
     k: int = Field(3, ge=1, le=5)
     rounds: int = Field(3, ge=1, le=5)
+    step_seconds: int = Field(60, ge=1, le=120)
+    cache: bool = False
     method: Literal["cosine", "bm25", "hybrid"] = "hybrid"
 
 
@@ -148,6 +153,8 @@ class Run:
         self.usage = {"input": 0, "output": 0}
         self.start = self.step = time.monotonic()
         self.title = ""
+        self.cache_hits = 0
+        self.retrieval_ms = 0.0
 
     def begin(self, title, detail=""):
         self.title = title
@@ -164,6 +171,8 @@ class Run:
             elapsed=round((now - self.start) * 1000, 1),
             searches=len(self.context["searches"]),
             usage=self.usage.copy(),
+            cache_hits=self.cache_hits,
+            retrieval_ms=round(self.retrieval_ms, 3),
             **extra,
         )
 
@@ -198,7 +207,17 @@ class Run:
         label = TOOLS[tool]
         if name:
             label += " · " + name
-        if tool != "tables":
+        started = time.monotonic()
+        key = (
+            self.req.mode,
+            self.req.source,
+            name,
+            tool,
+            self.req.k,
+            hashlib.sha256(query.encode()).digest(),
+        )
+        cached = self.idx.retrieval_cache.get(key) if self.req.cache else None
+        if cached is None and tool != "tables":
             yield self.begin("Embed query", query)
             vector = self.idx.encode([query])[0]
             yield self.event(
@@ -208,7 +227,11 @@ class Run:
             )
         yield self.begin(label, query)
         self.context["searches"].append(action)
-        if tool == "tables":
+        scores = {}
+        if cached is not None:
+            hits, scores = cached
+            self.cache_hits += 1
+        elif tool == "tables":
             hits = table_search(
                 [r for r in self.rows if not name or r.source == name],
                 query,
@@ -229,6 +252,10 @@ class Run:
                 sources=self.web if tool == "web" else None,
             )
             hits = result["hits"]
+            scores = {i: result["cosine"][i] for i in hits}
+        if self.req.cache and cached is None:
+            remaining(self.req.step_seconds)
+            self.idx.retrieval_cache.put(key, hits, scores)
         new = [i for i in hits if i not in self.ids]
         self.ids.extend(new)
         # Reserve room for the best hit of each round before trimming older matches.
@@ -243,16 +270,20 @@ class Run:
             )
             for n, i in enumerate(self.ids, 1)
         }
+        lookup_ms = (time.monotonic() - started) * 1000
+        self.retrieval_ms += lookup_ms
         yield self.event(
             "step",
             query,
+            cache="hit" if cached is not None else "miss" if self.req.cache else "off",
+            lookup_ms=round(lookup_ms, 3),
             info=f"{len(hits)} {'match' if len(hits) == 1 else 'matches'} · {len(new)} new",
             hits=hits,
             tool=tool,
         )
 
         if tool != "tables":
-            return hits, result["cosine"]
+            return hits, scores
 
     def split_search(self):
         yield self.begin("Split question", "Identify standalone questions.")
@@ -499,12 +530,52 @@ Only state facts explicitly present in the individual passage you cite.""",
                 )
                 return
 
+    def timeout_line(self):
+        return (
+            json.dumps(
+                self.event(
+                    "error",
+                    f"Step exceeded {self.req.step_seconds} s. Increase the step limit or retry.",
+                    timed_out=True,
+                )
+            )
+            + "\n"
+        )
+
+    async def timed_stream(self):
+        # Each generator advance executes at most one stage. No subsequent
+        # stage is scheduled if the client disconnects or this deadline expires.
+        stream = self.stream()
+        while True:
+            limit = self.req.step_seconds
+            token = deadline.set(time.monotonic() + limit)
+            try:
+                async with asyncio.timeout(limit):
+                    line = await asyncio.to_thread(next, stream, None)
+            except TimeoutError:
+                line = self.timeout_line()
+                yield_timeout = True
+            else:
+                yield_timeout = False
+            finally:
+                deadline.reset(token)
+            if line is None:
+                return
+            yield line
+            if yield_timeout:
+                return
+
     def stream(self):
         try:
             for event in self.run():
                 yield json.dumps(event) + "\n"
+        except TimeoutError:
+            yield self.timeout_line()
         except ValueError as exc:
-            yield json.dumps(self.event("error", str(exc))) + "\n"
+            if deadline.get() is not None and time.monotonic() >= deadline.get():
+                yield self.timeout_line()
+            else:
+                yield json.dumps(self.event("error", str(exc))) + "\n"
         except Exception:
             logger.exception("Comparison failed during %s", self.title)
             yield (

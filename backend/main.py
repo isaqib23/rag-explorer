@@ -484,12 +484,10 @@ async def compare(request: Request, body: Comparison, revision: str):
     run = Run(idx, body)
 
     async def events():
-        stream = run.stream()
-        while not await request.is_disconnected():
-            line = await run_in_threadpool(next, stream, None)
-            if line is None:
-                break
+        async for line in run.timed_stream():
             yield line
+            if await request.is_disconnected():
+                break
 
     return StreamingResponse(
         events(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}

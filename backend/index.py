@@ -4,7 +4,8 @@ import hashlib
 import logging
 import os
 import re
-from collections import Counter
+from collections import Counter, OrderedDict
+from threading import Lock
 from typing import Literal
 
 import httpx
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .ingest import split
 from .retrieval import contextual, retrieve
+from .step_limits import remaining
 
 
 class Config(BaseModel):
@@ -93,7 +95,9 @@ def embed(texts, model):
     endpoint = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     vectors = []
     try:
-        with httpx.Client(base_url=endpoint, timeout=60, trust_env=False) as client:
+        with httpx.Client(
+            base_url=endpoint, timeout=remaining(60), trust_env=False
+        ) as client:
             for i in range(0, len(texts), 32):
                 vectors.extend(_embed_batch(client, model, texts[i : i + 32]))
         matrix = np.asarray(vectors, dtype=np.float32)
@@ -144,9 +148,33 @@ def project(matrix):
     return xy, axes
 
 
+class RetrievalCache:
+    """One bounded, in-memory result cache per immutable workspace index."""
+
+    def __init__(self):
+        self.entries = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, key):
+        with self.lock:
+            if key not in self.entries:
+                return None
+            self.entries.move_to_end(key)
+            hits, scores = self.entries[key]
+            return list(hits), dict(scores)
+
+    def put(self, key, hits, scores):
+        with self.lock:
+            self.entries[key] = (tuple(hits), dict(scores))
+            self.entries.move_to_end(key)
+            if len(self.entries) > 128:
+                self.entries.popitem(last=False)
+
+
 class Index:
     def __init__(self, docs, config, snapshot=None, previous=None, progress=None):
         self.docs, self.config = docs, config
+        self.retrieval_cache = RetrievalCache()
 
         def sentences(rows):
             if config.model != "local-tfidf":

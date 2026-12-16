@@ -191,3 +191,72 @@ def test_repeated_plan_rechecks_the_question_without_searching_again(
     assert events[-1]["searches"] == 2
     assert bool(events[-1]["points"]) is complete
     assert any(e["title"] == "Recheck question" for e in events)
+
+
+def test_repeated_search_cache_is_optional_and_isolated(index, monkeypatch):
+    from backend.index import RetrievalCache
+
+    monkeypatch.setattr("backend.agent.chat", lambda *a, **kw: draft)
+    request = Comparison(question="Orchid", mode="traditional", cache=True, k=1)
+
+    def compare(**options):
+        events = list(Run(index, request.model_copy(update=options)).run())
+        return next(e for e in events if e.get("tool")), events[-1]
+
+    cold, original = compare()
+    assert cold["cache"] == "miss"
+    assert compare(cache=False)[0]["cache"] == "off"
+    for change in (
+        dict(source="intro.md"),
+        dict(method="bm25"),
+        dict(k=2),
+        dict(question="Tokyo"),
+    ):
+        assert compare(**change)[0]["cache"] == "miss"
+    monkeypatch.setattr(
+        index, "encode", lambda *_: pytest.fail("re-embedded a cache hit")
+    )
+    warm, answer = compare()
+    assert warm["cache"] == "hit" and warm["hits"] == cold["hits"]
+    assert answer["cache_hits"] == 1 and answer["retrieval_ms"] >= 0
+    assert answer["points"] == original["points"]
+    cache = RetrievalCache()
+    for i in range(129):
+        cache.put(i, [i], {})
+    assert cache.get(0) is None and cache.get(128) == ([128], {})
+
+
+def test_cached_results_preserve_confidence_and_empty_hits(index, monkeypatch):
+    monkeypatch.setattr("backend.agent.chat", lambda *a, **kw: draft)
+    request = Comparison(question="Orchid", mode="decomposed", cache=True, k=1)
+    for expected in (0, 1):
+        events = list(Run(index, request).run())
+        assert events[-1]["cache_hits"] == expected
+        assert events[-1]["points"] and not any(e["title"] == "Plan" for e in events)
+    empty = Comparison(question="zzzz", mode="traditional", method="bm25", cache=True)
+    for expected in (0, 1):
+        events = list(Run(index, empty).run())
+        assert events[-1]["cache_hits"] == expected and not events[-1]["points"]
+
+
+def test_slow_step_stops_before_next_search(index, monkeypatch):
+    import asyncio
+    import time
+
+    from backend.step_limits import remaining
+
+    def slow(*args, **kwargs):
+        assert 0 < remaining(60) <= 1
+        time.sleep(1.1)
+        return plan
+
+    monkeypatch.setattr("backend.agent.chat", slow)
+
+    async def collect():
+        run = Run(index, Comparison(mode="agentic", question="Orchid", step_seconds=1))
+        events = [json.loads(line) async for line in run.timed_stream()]
+        assert [e["kind"] for e in events] == ["start", "error"]
+        assert events[-1]["timed_out"] and events[-1]["title"] == "Plan"
+        assert events[-1]["searches"] == 0 and remaining(60) == 60
+
+    asyncio.run(collect())
