@@ -84,6 +84,14 @@ The agent can use vector, keyword, hybrid and graph search. When available, it c
 
 Each timeline shows operations as they start and finish. Time includes model loading and queueing on the shared Ollama server. Token totals cover the local chat calls, including planning and verification. **Stop both** cancels the streams and prevents further steps. A call already running in Ollama may finish. **Export trace** downloads a JSON file with the question, settings, decisions, chunk IDs and answers. Treat exports as private when using sensitive data.
 
+### Measure repeated searches
+
+**Cache retrieval** is off by default. Turn it on and repeat a question. A hit reuses ranked chunk IDs and their scores, skipping query embedding and ranking. Planning, answer generation and checks still run. Each workspace index keeps at most 128 results in memory, separated by pipeline, exact query, tool, source scope and hit count. Rebuilding or evicting the index drops its cache. Switching caching off bypasses reads and writes while retaining earlier entries.
+
+**Retrieval** sums elapsed time across the searches, including query embedding, ranking, trace handoffs and context assembly. Compare this with elapsed time for the full pipeline. The export records each search as a hit, miss or bypass, with its duration. To measure a warm cache, first let the model load and prime the cache, then alternate runs with caching on and off. Check that the searches and answers match before comparing medians.
+
+**Step timeout** defaults to 60 seconds. Each pipeline independently stops when a step exceeds the limit, including model queue time. The trace names the step. An in-flight local call may still finish, and token counts only include calls that reported usage. This limit applies to live comparison steps. The optional faithfulness review runs separately.
+
 ### Try query decomposition
 
 Enable **Include split questions** and select **Run all three** to add a middle option. Clear independent questions split locally using English punctuation and question words. For ambiguous compound questions, the local model can propose up to four parts. Each part uses the selected baseline method, source and hit count. The pipeline combines distinct matches and writes one answer.

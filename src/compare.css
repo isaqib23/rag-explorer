@@ -471,3 +471,36 @@
     flex-basis: 100%;
   }
 }
+.lookup-stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: #535b71;
+  padding: 14px 20px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lane-badge.timed-out {
+  color: #96571a;
+  background: #fff5df;
+}
+.split-control .cache-option,
+.split-control .time-option {
+  margin-inline-start: 14px;
+}
+.compare-form .time-option select {
+  width: auto;
+  padding-block: 6px;
+}
+@media (max-width: 740px) {
+  .compare-form .split-control {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 14px;
+  }
+  .split-control .cache-option,
+  .split-control .time-option {
+    margin-inline-start: 0;
+  }
+}

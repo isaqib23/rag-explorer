@@ -85,3 +85,32 @@ test("split questions use separate searches and optional local scoring", async (
     );
   }
 });
+
+test("cache is opt-in and reuses only repeated retrieval", async ({ page }) => {
+  await page.goto("/#compare");
+  const compare = page.locator(".compare-rag");
+  const cache = compare.getByLabel("Cache retrieval");
+  await expect(cache).not.toBeChecked();
+  await cache.check();
+  await compare.getByLabel("Step timeout").selectOption("30");
+  await compare
+    .getByRole("button", { name: /Try a two-part question/ })
+    .click();
+  for (const status of ["Cache miss", "Cache hit"]) {
+    await compare.getByRole("button", { name: "Run both" }).click();
+    await expect(compare.locator(".traditional .trace-list")).toContainText(
+      status,
+    );
+    await expect(
+      compare.getByRole("button", { name: "Export trace" }),
+    ).toBeVisible({ timeout: 45000 });
+  }
+  await expect(compare.locator(".traditional .lookup-stats")).toContainText(
+    "1 / 1 cached",
+  );
+  await expect(compare.locator(".traditional .trace-list")).not.toContainText(
+    "Embed query",
+  );
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth)).toBe(390);
+});

@@ -45,6 +45,8 @@ type Settings = {
   question: string;
   k: number;
   rounds: number;
+  step_seconds: number;
+  cache: boolean;
   split: boolean;
   source: string;
   model: string;
@@ -60,6 +62,10 @@ type TraceEvent = {
   points?: { text: string; id: number }[];
   usage: { input: number; output: number };
   searches: number;
+  cache?: "hit" | "miss" | "off";
+  cache_hits: number;
+  retrieval_ms: number;
+  timed_out?: boolean;
   elapsed: number;
   ms: number;
 };
@@ -155,7 +161,9 @@ function Timeline({
   const done = last?.kind === "done";
   const active = lane && !finished(lane);
   const status = fault
-    ? "Failed"
+    ? last?.timed_out
+      ? "Timed out"
+      : "Failed"
     : lane?.stopped
       ? "Stopped"
       : done
@@ -209,7 +217,10 @@ function Timeline({
                 : "One search and one answer"}
           </small>
         </div>
-        <span className={"lane-badge " + status.toLowerCase()} role="status">
+        <span
+          className={"lane-badge " + status.toLowerCase().replace(" ", "-")}
+          role="status"
+        >
           <i />
           {status}
         </span>
@@ -230,6 +241,18 @@ function Timeline({
           {usage ? (usage.input + usage.output).toLocaleString() : 0} tokens
         </span>
       </div>
+      {last && (
+        <div className="lookup-stats">
+          <span>Retrieval {last.retrieval_ms.toFixed(2)} ms</span>
+          <span>
+            {trail.some((e) => e.cache === "off")
+              ? "Cache off"
+              : last.searches
+                ? last.cache_hits + " / " + last.searches + " cached"
+                : "Awaiting search"}
+          </span>
+        </div>
+      )}
       {!lane ? (
         <div className="lane-preview">
           {(agent
@@ -323,7 +346,16 @@ function Timeline({
                     <small>{time(step.ms)}</small>
                   </div>
                   <p>{step.detail}</p>
-                  {step.info && <small>{step.info}</small>}
+                  {step.info && (
+                    <small>
+                      {step.info}
+                      {step.cache === "hit"
+                        ? " · Cache hit"
+                        : step.cache === "miss"
+                          ? " · Cache miss"
+                          : ""}
+                    </small>
+                  )}
                   {!!step.hits?.length && (
                     <div className="trace-links">
                       {[...new Set(step.hits)].map((id) => source(id))}
@@ -357,6 +389,8 @@ export function Compare({
     model: idx.chat,
     k: 3,
     rounds: 3,
+    step_seconds: 60,
+    cache: false,
     split: false,
     method: "hybrid",
   });
@@ -583,9 +617,32 @@ export function Compare({
             Include split questions
           </label>
           <Hint text="Each part uses the selected search method. A weak match triggers the agent with its own search limit. Confidence uses word overlap and vector similarity, not a guarantee of correctness." />
-          <small>
-            Search each part first. Use the agent only for weak matches.
-          </small>
+          <label className="cache-option">
+            <input
+              type="checkbox"
+              disabled={running || scoring}
+              checked={settings.cache}
+              onChange={(e) => update({ cache: e.target.checked })}
+            />
+            Cache retrieval
+          </label>
+          <Hint text="Run the same question twice to reuse exact searches in each pipeline. This skips embedding and ranking on a hit. Answers and model checks always run again." />
+          <label className="time-option">
+            Step timeout
+            <select
+              aria-label="Step timeout"
+              disabled={running || scoring}
+              value={settings.step_seconds}
+              onChange={(e) => update({ step_seconds: Number(e.target.value) })}
+            >
+              {[1, 2, 5, 10, 30, 60, 120].map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {seconds} s
+                </option>
+              ))}
+            </select>
+          </label>
+          <Hint text="If a step runs over this limit, its pipeline stops. Time waiting for Ollama counts. The other pipelines can still finish." />
         </div>
       </form>
       <div className="compare-note">
@@ -600,7 +657,9 @@ export function Compare({
                 {session.settings.source || "All documents"} ·{" "}
                 {methods[session.settings.method]} baseline · Top{" "}
                 {session.settings.k} · Up to {session.settings.rounds} agent{" "}
-                {session.settings.rounds === 1 ? "search" : "searches"}
+                {session.settings.rounds === 1 ? "search" : "searches"} ·{" "}
+                {session.settings.step_seconds} s per step · Cache{" "}
+                {session.settings.cache ? "on" : "off"}
               </small>
             </div>
           </div>
