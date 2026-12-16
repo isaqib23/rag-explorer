@@ -237,6 +237,35 @@ uv run python -m scripts.benchmark --model local-tfidf --k 3
 
 On the starter set with all-minilm, 64-word sections, 12-word overlap and five results per question, cosine ranked labeled evidence first on all eight questions. It retrieved 89.6% of the labeled chunks on average. With 64-word document-wide windows it retrieved 100%, but mean reciprocal rank dropped to 0.875. Repeat with your own reviewed questions before choosing a configuration.
 
+### Compare the same questions at two corpus sizes
+
+The scale study uses [Stanford's SQuAD 2.0 dataset](https://rajpurkar.github.io/SQuAD-explorer/) by Rajpurkar and colleagues, with text by Wikipedia contributors. The data is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The preparation script samples and shuffles paragraphs, normalizes whitespace, prefixes article titles and pairs development questions. Keep this attribution and license with any redistributed adapted data.
+
+Start Ollama with `all-minilm` and `qwen2.5:7b` installed. From the project root, prepare a local test server with its own database. Only the isolated process on port 18792 uses the larger indexing limits. Existing workspaces and the usual app limits stay unchanged.
+
+```sh
+mkdir -p .local/scale
+curl -fL https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v2.0.json -o .local/scale/dev-v2.0.json
+curl -fL https://rajpurkar.github.io/SQuAD-explorer/dataset/train-v2.0.json -o .local/scale/train-v2.0.json
+pnpm build
+uv run python -m scripts.scale
+```
+
+In a second terminal, run these commands with Google Chrome installed. The first two create separate guest sessions. Keep their local session files private.
+
+```sh
+node scripts/scale.mjs --load 120
+node scripts/scale.mjs --load 10000
+node scripts/scale.mjs
+uv run python -m scripts.scale_report
+```
+
+Both collections contain the same 24 reference passages. The 120 passages form a subset of the 10,000. Each collection is uploaded as one text file with one paragraph per chunk so neither lane can select an article by filename. No questions or reference answers are added to the index. The Chrome runner uses **Run both** and **Export trace**, alternates collection order, excludes warmups and runs each pairing once at each setting.
+
+The study uses 12 hand-selected pairs of independent factual questions. Each answer has a short agreed reference in a different paragraph. This is a custom retrieval study, not an official SQuAD score. The two pipelines share Ollama, so elapsed times include queueing. Traditional runs one hybrid search. The agent chooses up to three searches and can withhold its answer. Both get the same limit per search, with caching, reranking and split questions disabled. At one passage per search the traditional lane cannot retrieve both reference paragraphs.
+
+Open `.local/scale/comparison.html` to inspect each pair, or use `summary.csv` and `results.csv` from the same folder. **Both passages** counts retrieval of both designated paragraphs across the lane's searches. **Both answers cited** requires each reference phrase to occur in an answer point citing its designated paragraph. Matching ignores case and punctuation and normalizes thousands separators and kilometer units. This strict check can miss valid paraphrases and alternate sources. Review the answers and citations alongside the scores. Empty answers count as abstentions. Token totals include all reported chat calls in each lane.
+
 ## Code guide
 
 | Area | Where to start |
