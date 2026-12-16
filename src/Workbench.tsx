@@ -14,6 +14,7 @@ import {
 import {
   api,
   defaults,
+  download,
   methods,
   number,
   time,
@@ -167,6 +168,11 @@ const blocks = [
   ["corrective", "Corrective", "Retry weak results with hybrid ranking."],
   ["rerank", "Rerank", "Score a shortlist with a second encoder."],
   [
+    "cross",
+    "Cross-encoder",
+    "Read up to 20 matches with your question. Keep only the selected Top K.",
+  ],
+  [
     "parent",
     "Expand context",
     "Include neighboring words in the answer prompt.",
@@ -183,13 +189,20 @@ function Builder({
   set: (o: Options) => void;
   locked: boolean;
 }) {
-  const active = (id: string) => (flag(id) ? opts[id] : opts.path === id);
+  const active = (id: string) =>
+    id === "cross"
+      ? opts.rerank === "cross"
+      : flag(id)
+        ? opts[id] === true
+        : opts.path === id;
   const add = (id: string, remove = false) => {
     if (locked || !blocks.some((b) => b[0] === id)) return;
     set(
-      flag(id)
-        ? { ...opts, [id]: !remove }
-        : { ...opts, path: remove ? "direct" : id },
+      id === "cross"
+        ? { ...opts, rerank: remove ? false : "cross" }
+        : flag(id)
+          ? { ...opts, [id]: !remove }
+          : { ...opts, path: remove ? "direct" : id },
     );
   };
   const pill = (id: string, label: string) => (
@@ -302,6 +315,14 @@ function Result({
       <small>
         Top {run.request.k} · {run.generator} ·{" "}
         {time(run.retrieval_ms + run.generation_ms)}
+        {run.reranking && (
+          <>
+            {" "}
+            · Reranked {run.reranking.candidates.length} in{" "}
+            {time(run.reranking.ms)}
+          </>
+        )}
+        {run.usage.input > 0 && <> · {run.usage.input} input tokens</>}
       </small>
       <p>
         {run.checks.length
@@ -331,6 +352,9 @@ function Result({
       </div>
       <button className="secondary" onClick={() => inspect(run)}>
         Inspect run <ArrowRight />
+      </button>
+      <button className="link" onClick={() => download("pipeline-trace", run)}>
+        Export trace
       </button>
     </section>
   );

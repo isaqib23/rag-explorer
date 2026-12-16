@@ -92,6 +92,9 @@ test("cache is opt-in and reuses only repeated retrieval", async ({ page }) => {
   const cache = compare.getByLabel("Cache retrieval");
   await expect(cache).not.toBeChecked();
   await cache.check();
+  if (process.env.TEST_CROSS_ENCODER) {
+    await compare.getByLabel("Cross-encoder").check();
+  }
   await compare.getByLabel("Step timeout").selectOption("30");
   await compare
     .getByRole("button", { name: /Try a two-part question/ })
@@ -101,6 +104,11 @@ test("cache is opt-in and reuses only repeated retrieval", async ({ page }) => {
     await expect(compare.locator(".traditional .trace-list")).toContainText(
       status,
     );
+    if (process.env.TEST_CROSS_ENCODER && status === "Cache miss") {
+      await expect(compare.locator(".traditional .trace-list")).toContainText(
+        "Reranked",
+      );
+    }
     await expect(
       compare.getByRole("button", { name: "Export trace" }),
     ).toBeVisible({ timeout: 45000 });

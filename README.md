@@ -133,7 +133,15 @@ Limits include 10 MiB per file, 40 files, 2 million extracted characters, 3,000 
 - **Cosine** uses an exact NumPy matrix-vector product after normalization. **BM25** uses term frequency, document frequency and length normalization. **Hybrid** adds 1 / (60 + rank) for each positive signal, with equal ranks for ties.
 - **Filters** apply document, tag, date and minimum cosine constraints. The minimum is a similarity cutoff. It does not measure the probability of a correct answer. A local model can rewrite the search query before ranking.
 - **Graph search** follows links between passages sharing distinctive words. **Multi-hop** searches again using bridge terms. **Local agent** lets Ollama choose whether to issue one follow-up query. **Corrective search** falls back to hybrid scoring for weak results.
-- **Reranking** blends the original signal with a second embedding model's score on a shortlist. **Include surrounding text** expands a result by up to 60 words on either side before answering.
+- **Second embedding** blends the original signal with a second embedding model's score on a shortlist. **Include surrounding text** expands a result by up to 60 words on either side before answering.
+
+### Try cross-encoder reranking
+
+In **Workbench → Pipeline builder**, select **Cross-encoder**, **Top 3** and **Local answer**. The first search finds up to 20 eligible passages. MiniLM scores each passage together with the question, keeping the best three for the prompt. Use **Inspect run → Explain this answer** to see how the original ranks changed. Scores indicate relative relevance. A high score does not guarantee that every part of a question has evidence.
+
+In Playground and Evaluation, use **Filters & advanced search → Rerank results**. In Compare RAG the **Cross-encoder** checkbox applies to every lane and each search uses its own query. Cache hits reuse the final ranking. A multi-search pipeline can combine passages across searches.
+
+Docker downloads a pinned [MS MARCO MiniLM model](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) and tokenizer during the build and checks their SHA-256 digests. For native development, run `uv run python -m backend.cross_encoder` once to install the weights. Pair scoring runs locally on CPU. The tokenizer truncates long question and passage pairs at 512 tokens. Only the scoring input is truncated.
 
 ## Evaluate an experiment
 
@@ -202,6 +210,10 @@ CHROME_CHANNEL=chrome pnpm test:e2e
 The browser suite serves the built UI on port 18791 with an isolated database and offline embeddings. Set `TEST_OLLAMA=1` for additional checks of live agent decisions and cancellation with a running local model. For bundled Chromium, use `pnpm exec playwright install chromium` and `pnpm test:e2e`.
 
 ### Reproduce a retrieval benchmark
+
+With Chrome installed and the local app running on port 8792, run `node scripts/rerank.mjs`. It opens a new Chrome guest session, warms up the local models, then rotates between hybrid top 3, hybrid top 20 and the same 20 reranked to 3. It checks that the candidate IDs match. The second pass adds [32 synthetic distractors](scripts/rerank-noise.md) to the five starter guides. The script stores the exported traces and `runs.json` in `.local/rerank/`. Set `TEST_CROSS_ENCODER=1` when running the browser suite to also test the native model and trace UI.
+
+The eight starter questions use labeled evidence phrases. In the results, a first evidence rank of zero indicates a miss. The ninth, two-part question has no single rank and needs separate review of both facts. Input and output tokens count the answer model only. Timing includes local ranking and generation. Each setting runs once per question, so small differences in latency can be noise.
 
 The benchmark builds an independent index of the [sample documents](backend/sample) and runs the [eight starter cases](backend/evaluation.py). It compares cosine, BM25 and hybrid ranking without submitting questions to Groq.
 

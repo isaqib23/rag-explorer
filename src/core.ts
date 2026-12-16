@@ -51,10 +51,16 @@ export type Options = {
   tag: string;
   source: string;
   since: string;
-  rerank: boolean;
+  rerank: boolean | "cross";
   mask: boolean;
 };
 export type Run = {
+  reranking?: {
+    candidates: number[];
+    scores: number[];
+    ranked: number[];
+    ms: number;
+  } | null;
   hits: number[];
   scores: number[];
   cosine: number[];

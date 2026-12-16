@@ -193,21 +193,40 @@ export function Advanced({
           </select>
         </label>
         <small>{paths[opts.path][1]}</small>
+        <label>
+          Rerank results
+          <select
+            value={String(opts.rerank)}
+            onChange={(e) =>
+              patch({
+                rerank:
+                  e.target.value === "cross"
+                    ? "cross"
+                    : e.target.value === "true",
+              })
+            }
+          >
+            <option value="false">Off</option>
+            <option value="cross">Cross-encoder · MiniLM</option>
+            <option value="true">
+              Second embedding ·{" "}
+              {idx.config.model === "embeddinggemma"
+                ? "all-minilm"
+                : "embeddinggemma"}
+            </option>
+          </select>
+        </label>
+        <small>
+          {opts.rerank === true
+            ? "A second Ollama embedding model scores the question and passages separately."
+            : "The local cross-encoder reads each of the best 20 passages with your question. Top K sets how many reach the answer."}
+        </small>
         {(
           [
             [
               "rewrite",
               "Rewrite my question",
               "Ollama rewrites the question to improve search. The original is used for the answer.",
-            ],
-            [
-              "rerank",
-              "Rerank with a second model",
-              "Rescore the shortlist with " +
-                (idx.config.model === "embeddinggemma"
-                  ? "all-minilm"
-                  : "embeddinggemma") +
-                " in Ollama.",
             ],
             [
               "parent",
@@ -495,6 +514,27 @@ export function Trace({
         ))}
       </div>
       {run.request.rewrite && <p>Search text · {run.rewritten}</p>}
+      {run.reranking && (
+        <details className="advanced">
+          <summary>
+            Cross-encoder · {run.reranking.candidates.length} scored ·{" "}
+            {run.hits.length} kept
+          </summary>
+          <p>Original rank → new rank. Scores show relative relevance.</p>
+          <div className="stack">
+            {run.reranking.ranked.map((id, rank) => {
+              const before = run.reranking!.candidates.indexOf(id);
+              return (
+                <button className="link" key={id} onClick={() => open(id)}>
+                  #{number(id)} · {before + 1} → {rank + 1} ·{" "}
+                  {run.reranking!.scores[before].toFixed(4)}{" "}
+                  {run.hits.includes(id) && "· Kept"}
+                </button>
+              );
+            })}
+          </div>
+        </details>
+      )}
       {run.edges.map((e, i) => (
         <button className="link" key={i} onClick={() => open(e.target)}>
           #{number(e.source)} → {e.term} → #{number(e.target)}

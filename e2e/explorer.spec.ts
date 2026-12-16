@@ -327,3 +327,43 @@ test("dropdowns reserve space for one centered arrow across both views", async (
   await expect(strategy).toHaveCSS("background-image", "none");
   await expect(strategy).not.toHaveCSS("appearance", "none");
 });
+
+test("cross-encoder shows rank changes and keeps only Top K", async ({
+  page,
+}) => {
+  test.skip(!process.env.TEST_CROSS_ENCODER, "Requires the local MiniLM files");
+  await page.goto("/#explorer");
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(page.locator(".hit").first()).toBeVisible();
+  await btn("Pipeline settings").click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Top K", { exact: true })
+    .selectOption("3");
+  await page.getByRole("dialog").getByText("Filters & advanced search").click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Rerank results")
+    .selectOption("cross");
+  await btn("Apply settings").click();
+  await expect(page.locator(".hit")).toHaveCount(3);
+  await btn("Inspect answer trace").click();
+  const ranks = page
+    .getByRole("dialog")
+    .locator("details")
+    .filter({ hasText: "Cross-encoder" });
+  await ranks.locator("summary").click();
+  await expect(ranks.locator("button").filter({ hasText: "Kept" })).toHaveCount(
+    3,
+  );
+  await expect(ranks.locator("button").first()).toContainText("→ 1");
+  await btn("Close").click();
+  await btn("Workbench").click();
+  await btn("Pipeline builder").click();
+  const block = (label: string) =>
+    page.locator(".blocks button").filter({ hasText: label });
+  await block("Cross-encoder").click();
+  await expect(page.locator(".chain")).toContainText("Cross-encoder");
+  await block("Rerank").click();
+  await expect(page.locator(".chain")).not.toContainText("Cross-encoder");
+});

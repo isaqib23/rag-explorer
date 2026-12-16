@@ -47,6 +47,7 @@ type Settings = {
   rounds: number;
   step_seconds: number;
   cache: boolean;
+  cross_encoder: boolean;
   split: boolean;
   source: string;
   model: string;
@@ -391,6 +392,7 @@ export function Compare({
     rounds: 3,
     step_seconds: 60,
     cache: false,
+    cross_encoder: false,
     split: false,
     method: "hybrid",
   });
@@ -627,6 +629,16 @@ export function Compare({
             Cache retrieval
           </label>
           <Hint text="Run the same question twice to reuse exact searches in each pipeline. This skips embedding and ranking on a hit. Answers and model checks always run again." />
+          <label className="cache-option">
+            <input
+              type="checkbox"
+              disabled={running || scoring}
+              checked={settings.cross_encoder}
+              onChange={(e) => update({ cross_encoder: e.target.checked })}
+            />
+            Cross-encoder
+          </label>
+          <Hint text="In each pipeline, MiniLM reads up to 20 matches alongside the search question. Hits per search controls how many to keep. Cache hits reuse the final ranks." />
           <label className="time-option">
             Step timeout
             <select
@@ -660,6 +672,7 @@ export function Compare({
                 {session.settings.rounds === 1 ? "search" : "searches"} ·{" "}
                 {session.settings.step_seconds} s per step · Cache{" "}
                 {session.settings.cache ? "on" : "off"}
+                {session.settings.cross_encoder && " · Cross-encoder"}
               </small>
             </div>
           </div>

@@ -483,7 +483,11 @@ function App() {
                     opts.tag,
                     opts.minimum ? "Minimum " + opts.minimum : "",
                     opts.since,
-                    opts.rerank ? "Reranked" : "",
+                    opts.rerank === "cross"
+                      ? "Cross-encoder"
+                      : opts.rerank
+                        ? "Reranked"
+                        : "",
                     opts.path !== "direct" ? opts.path : "",
                     opts.parent ? "Surrounding context" : "",
                     opts.rewrite ? "Rewritten" : "",
