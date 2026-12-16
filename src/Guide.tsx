@@ -93,6 +93,10 @@ export function Hint({
 
 const paths: Record<string, [string, string]> = {
   direct: ["Standard search", "Rank the passages once using the method above."],
+  split: [
+    "Split question",
+    "Search each part separately. Choose Cross-encoder below to rerank up to 20 matches per part. Top K is shared across all parts.",
+  ],
   corrective: [
     "Corrective search",
     "Retry with hybrid scoring when the first result is weak or lacks shared terms.",
@@ -513,7 +517,40 @@ export function Trace({
           <p key={i}>{s}</p>
         ))}
       </div>
-      {run.request.rewrite && <p>Search text · {run.rewritten}</p>}
+      {run.request.rewrite && !run.parts && (
+        <p>Search text · {run.rewritten}</p>
+      )}
+      {run.split_usage && run.split_usage.input > 0 && (
+        <small>
+          Local question splitting · {run.split_usage.input} input tokens ·{" "}
+          {run.split_usage.output} output tokens
+        </small>
+      )}
+      {run.parts?.map((part) => (
+        <section key={part.question} className="stack">
+          <h3>{part.question}</h3>
+          {run.request.rewrite && <small>Search text · {part.rewritten}</small>}
+          {part.reranking && (
+            <small>
+              MiniLM scored {part.reranking.candidates.length} candidates in{" "}
+              {time(part.reranking.ms)}. Original rank → new rank
+            </small>
+          )}
+          {part.hits.length ? (
+            part.hits.map((id, i) => (
+              <button key={id} className="link" onClick={() => open(id)}>
+                #{number(id)} ·{" "}
+                {part.reranking && (
+                  <>{part.reranking.candidates.indexOf(id) + 1} → </>
+                )}
+                {i + 1} {part.kept.includes(id) && "· Kept"}
+              </button>
+            ))
+          ) : (
+            <mark>No matching passage</mark>
+          )}
+        </section>
+      ))}
       {run.reranking && (
         <details className="advanced">
           <summary>

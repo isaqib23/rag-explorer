@@ -161,6 +161,11 @@ function Knowledge({
 }
 
 const blocks = [
+  [
+    "split",
+    "Split question",
+    "Search each part separately. Pair with Cross-encoder to rerank each shortlist.",
+  ],
   ["rewrite", "Rewrite", "Clarify the search question with the local model."],
   ["graph", "Graph search", "Connect passages by shared terms."],
   ["multi", "Multi-hop", "Use the first result for a second search."],
@@ -251,6 +256,7 @@ function Builder({
       >
         <b>Question</b>
         <ChevronRight />
+        {opts.path === "split" && pill("split", "Split question")}
         {opts.rewrite && pill("rewrite", "Rewrite")}
         <select
           disabled={locked}
@@ -267,7 +273,7 @@ function Builder({
           ))}
         </select>
         {blocks
-          .filter(([id]) => id !== "rewrite" && active(id))
+          .filter(([id]) => id !== "rewrite" && id !== "split" && active(id))
           .map(([id, label]) => pill(id, label))}
         <select
           disabled={locked}
@@ -292,6 +298,15 @@ function Builder({
           <option value="local">Local answer</option>
         </select>
       </div>
+      {opts.path === "split" && (
+        <small>
+          {opts.rerank === "cross"
+            ? "MiniLM scores up to 20 matches per part. "
+            : ""}
+          Top {opts.k} is shared across the whole question. Each part gets its
+          best match first.
+        </small>
+      )}
     </section>
   );
 }
@@ -323,7 +338,30 @@ function Result({
           </>
         )}
         {run.usage.input > 0 && <> · {run.usage.input} input tokens</>}
+        {run.parts && (
+          <>
+            {" "}
+            · {run.parts.length} parts
+            {run.timings.Rerank != null && (
+              <> · Reranking {time(run.timings.Rerank)}</>
+            )}
+          </>
+        )}
       </small>
+      {run.parts?.map((part) => (
+        <div className="row wrap" key={part.question}>
+          <b>{part.question}</b>
+          {part.kept.length ? (
+            part.kept.map((id) => (
+              <button key={id} className="link" onClick={() => open(id)}>
+                #{number(id)}
+              </button>
+            ))
+          ) : (
+            <mark>No matching passage</mark>
+          )}
+        </div>
+      ))}
       <p>
         {run.checks.length
           ? run.checks.map((c, i) => (

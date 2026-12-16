@@ -143,6 +143,14 @@ In Playground and Evaluation, use **Filters & advanced search → Rerank results
 
 Docker downloads a pinned [MS MARCO MiniLM model](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) and tokenizer during the build and checks their SHA-256 digests. For native development, run `uv run python -m backend.cross_encoder` once to install the weights. Pair scoring runs locally on CPU. The tokenizer truncates long question and passage pairs at 512 tokens. Only the scoring input is truncated.
 
+### Keep evidence for each part of a question
+
+In **Workbench → Pipeline builder**, enable **Split question** and **Cross-encoder**, then choose **Hybrid (RRF)**, **Top 3** and **Local answer**. Try “How does RAG reduce hallucinations, and what does MRR measure?” The result lists the passages kept for each part. Open **Inspect run → Explain this answer** to see how the ranks changed. In Playground and Evaluation choose **Split question** under **Search strategy** and **Cross-encoder** under **Rerank results**.
+
+The splitter uses punctuation and question words for clear cases. For ambiguous wording the local model can propose up to four standalone questions. Each part uses the same document filters and gets its own shortlist of up to 20 matches. A two-part question can therefore require 40 pair scores. The system keeps the best match for each part, then alternates through the rankings and removes duplicate passage IDs. **Top K** limits the total sent to the answer model. A warning explains when K is too small for the distinct first matches. The existing **Compare RAG** view still uses its separate per-search limit and agent fallback.
+
+Single questions go through one search. For multiple parts the trace also computes the original question's vector and rankings for comparison. This takes time and contributes no passages to the answer. The final merged score is one divided by the passage's position. Check the citations even when every part has a match. A highly ranked passage may be related without containing the needed fact.
+
 ## Evaluate an experiment
 
 Write up to 50 questions, import JSON, or ask the local model to draft examples. Review each draft against its original passage. Each evidence phrase must appear in at least one chunk. Matching ignores case. Any chunk containing a labeled phrase counts as relevant.
@@ -214,6 +222,10 @@ The browser suite serves the built UI on port 18791 with an isolated database an
 With Chrome installed and the local app running on port 8792, run `node scripts/rerank.mjs`. It opens a new Chrome guest session, warms up the local models, then rotates between hybrid top 3, hybrid top 20 and the same 20 reranked to 3. It checks that the candidate IDs match. The second pass adds [32 synthetic distractors](scripts/rerank-noise.md) to the five starter guides. The script stores the exported traces and `runs.json` in `.local/rerank/`. Set `TEST_CROSS_ENCODER=1` when running the browser suite to also test the native model and trace UI.
 
 The eight starter questions use labeled evidence phrases. In the results, a first evidence rank of zero indicates a miss. The ninth, two-part question has no single rank and needs separate review of both facts. Input and output tokens count the answer model only. Timing includes local ranking and generation. Each setting runs once per question, so small differences in latency can be noise.
+
+Run `node scripts/rerank.mjs --split` for the paired study. It combines the eight labels into four two-part questions. Each runs through plain top 3, plain top 20, reranking alone, splitting alone and both together. Only plain top 20 sends more than three passages. It also checks the original eight single questions with and without splitting on the reranked pipeline. The script repeats both tests with the distractors. Inspect `.local/split/runs.json` for the answers, evidence rank per part, split tokens, answer tokens and elapsed times. A label match records evidence retrieval only. Read the generated text separately to check correctness.
+
+For a follow-up with more room per part, run `node scripts/rerank.mjs --split-8`. This compares plain hybrid retrieval with splitting plus reranking at the same eight-passage limit on the four pairs in both collections. Results go to `.local/split-8/`. This reuses the same questions, so treat any gains as exploratory.
 
 The benchmark builds an independent index of the [sample documents](backend/sample) and runs the [eight starter cases](backend/evaluation.py). It compares cosine, BM25 and hybrid ranking without submitting questions to Groq.
 

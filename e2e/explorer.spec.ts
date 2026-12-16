@@ -361,9 +361,61 @@ test("cross-encoder shows rank changes and keeps only Top K", async ({
   await btn("Workbench").click();
   await btn("Pipeline builder").click();
   const block = (label: string) =>
-    page.locator(".blocks button").filter({ hasText: label });
+    page
+      .locator(".blocks button")
+      .filter({ has: page.getByText(label, { exact: true }) });
   await block("Cross-encoder").click();
   await expect(page.locator(".chain")).toContainText("Cross-encoder");
   await block("Rerank").click();
   await expect(page.locator(".chain")).not.toContainText("Cross-encoder");
+});
+
+test("split and rerank keeps a match per question in the final three", async ({
+  page,
+}) => {
+  test.skip(
+    !process.env.TEST_CROSS_ENCODER,
+    "Requires local cross-encoder weights",
+  );
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/#explorer");
+  await expect(page.locator(".hit").first()).toBeVisible();
+  await btn("Workbench").click();
+  await btn("Pipeline builder").click();
+  for (const label of ["Split question", "Cross-encoder"]) {
+    await page.locator(".blocks").getByText(label, { exact: true }).click();
+  }
+  await page.getByLabel("Pipeline result count").selectOption("3");
+  await page
+    .getByLabel("Workbench question")
+    .fill("How does RAG reduce hallucinations, and what does MRR measure?");
+  await btn("Run pipeline").click();
+  const result = page.locator(".workbench .pair");
+  await expect(result).toContainText("2 parts");
+  await expect(result).toContainText("what does MRR measure");
+  const download = page.waitForEvent("download");
+  await btn("Export trace").click();
+  const trace = await download;
+  const data = JSON.parse(
+    Buffer.concat(await (await trace.createReadStream()).toArray()).toString(),
+  );
+  expect(data.hits).toHaveLength(3);
+  expect(new Set(data.hits).size).toBe(3);
+  expect(data.parts).toHaveLength(2);
+  for (const part of data.parts) {
+    expect(part.kept[0]).toBe(part.reranking.ranked[0]);
+    expect(data.hits).toContain(part.kept[0]);
+  }
+  await btn("Inspect run").click();
+  await btn("Inspect answer trace").click();
+  await expect(page.getByRole("dialog").getByText(/MiniLM scored/)).toHaveCount(
+    2,
+  );
+  await btn("Close").click();
+  await btn("Workbench").click();
+  await page.getByLabel("Pipeline result count").selectOption("1");
+  await btn("Run pipeline").click();
+  await expect(page.locator(".workbench [role=alert]")).toContainText(
+    "at least 2",
+  );
 });

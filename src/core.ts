@@ -61,6 +61,14 @@ export type Run = {
     ranked: number[];
     ms: number;
   } | null;
+  parts?: {
+    question: string;
+    rewritten: string;
+    hits: number[];
+    kept: number[];
+    reranking: Run["reranking"];
+  }[];
+  split_usage?: { input: number; output: number };
   hits: number[];
   scores: number[];
   cosine: number[];
