@@ -16,3 +16,13 @@ dist/
 
 test-results/
 playwright-report/
+
+# Local databases, browser sessions and exported traces
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+session.json
+rag-comparison*.json
+*.pem
+*.key

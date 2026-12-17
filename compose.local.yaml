@@ -1,0 +1,24 @@
+# Standalone stack for start.sh. Keep Compose's existing host-Ollama path separate.
+services:
+  ollama:
+    image: ollama/ollama:0.40.22
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  explorer:
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      GROQ_API_KEY: ""
+      EMBED_MODEL: all-minilm
+      CHAT_MODEL: qwen2.5:1.5b
+      ALTERNATE_CHAT_MODEL: qwen2.5:1.5b
+    depends_on:
+      ollama:
+        condition: service_healthy
+volumes:
+  ollama-models:
