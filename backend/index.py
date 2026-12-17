@@ -13,6 +13,7 @@ import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
 from .ingest import split
+from .lookup import Lookup
 from .retrieval import contextual, retrieve
 from .step_limits import remaining
 
@@ -193,6 +194,7 @@ class Index:
             if snapshot
             else split(docs, config.size, config.overlap, config.strategy, sentences)
         )
+        self.lookup = Lookup(docs, self.chunks)
         texts = (
             contextual(self.chunks)
             if config.contextual

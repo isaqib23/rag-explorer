@@ -16,6 +16,7 @@ from .assistant import FORMAT, INSTRUCTIONS, Question, checked
 from .decomposition import confidence, split_question
 from .generation import InvalidModelJSON, chat, chat_models, protect
 from .index import Search, tokens
+from .lookup import mentions
 from .retrieval import rerank_pairs, retrieve
 from .step_limits import deadline, remaining
 
@@ -23,7 +24,7 @@ logger = logging.getLogger("uvicorn.error")
 
 
 class Comparison(BaseModel):
-    mode: Literal["traditional", "decomposed", "agentic"]
+    mode: Literal["traditional", "decomposed", "agentic", "lookup"]
     question: Question
     model: str = ""
     source: str = ""
@@ -132,6 +133,10 @@ class Run:
         ]
         if not idx.chunks or not self.sources:
             raise ValueError("Choose an available source with indexed passages.")
+        if request.mode == "lookup" and (request.source or request.k < 2):
+            raise ValueError(
+                "Table lookup needs all sources and a budget of at least two passages."
+            )
         self.rows = [c for c in idx.chunks if c.source in self.sources and is_row(c)]
         self.web = {name for name in self.sources if name.startswith("https://")}
         self.tools = list(TOOLS)
@@ -211,8 +216,9 @@ class Run:
     def search_key(action):
         return (action["tool"], action["source"], action["query"].casefold())
 
-    def search(self, action):
+    def search(self, action, *, linked=None):
         tool, query, source = action["tool"], action["query"], action["source"]
+        k = self.req.k - 1 if linked else self.req.k
         name = self.sources[source - 1] if source else ""
         label = TOOLS[tool]
         if name:
@@ -223,7 +229,7 @@ class Run:
             self.req.source,
             name,
             tool,
-            self.req.k,
+            k,
             self.req.cross_encoder,
             hashlib.sha256(query.encode()).digest(),
         )
@@ -247,25 +253,28 @@ class Run:
             hits = table_search(
                 [r for r in self.rows if not name or r.source == name],
                 query,
-                20 if self.req.cross_encoder else self.req.k,
+                20 if self.req.cross_encoder else k,
             )
             if self.req.cross_encoder and hits:
                 reranking = rerank_pairs(self.idx, query, hits)
-                hits = reranking["ranked"][: self.req.k]
+                hits = reranking["ranked"][:k]
         else:
             opts = Search(
-                k=self.req.k,
+                k=k,
                 rerank="cross" if self.req.cross_encoder else False,
                 source=name,
                 path="graph" if tool == "graph" else "direct",
                 method=tool if tool in ("cosine", "bm25") else "hybrid",
             )
+            sources = self.web if tool == "web" else None
+            if linked:
+                sources = set(self.sources) - self.idx.lookup.sources
             result = retrieve(
                 self.idx,
                 query,
                 opts,
                 vector=vector,
-                sources=self.web if tool == "web" else None,
+                sources=sources,
             )
             hits = result["hits"]
             reranking = result["reranking"]
@@ -273,6 +282,11 @@ class Run:
         if self.req.cache and cached is None:
             remaining(self.req.step_seconds)
             self.idx.retrieval_cache.put(key, hits, scores)
+        candidates = hits
+        if linked:
+            hits = [
+                i for i in hits if mentions(clean(self.idx.chunks[i].text, 850), linked)
+            ]
         new = [i for i in hits if i not in self.ids]
         self.ids.extend(new)
         # Reserve room for the best hit of each round before trimming older matches.
@@ -292,6 +306,8 @@ class Run:
         info = (
             f"{len(hits)} {'match' if len(hits) == 1 else 'matches'} · {len(new)} new"
         )
+        if linked:
+            info = f"{len(hits)} of {len(candidates)} results mention {linked}"
         if reranking:
             info += f" · Reranked {len(reranking['candidates'])} in {reranking['ms']:.1f} ms"
         yield self.event(
@@ -303,6 +319,7 @@ class Run:
             reranking=reranking,
             hits=hits,
             tool=tool,
+            **({"candidates": candidates} if linked else {}),
         )
 
         if tool != "tables":
@@ -342,7 +359,7 @@ Keep facts from different passages in separate points. For a multi-step
 answer, cite each link separately. Never infer a missing relationship.
 Only state facts explicitly present in the individual passage you cite."""
         )
-        if self.req.mode != "traditional":
+        if self.req.mode not in ("traditional", "lookup"):
             instructions += """
 When a short passage states the exact fact, copy the sentence unchanged.
 For linked facts, repeat the connecting name exactly in both points.
@@ -454,7 +471,48 @@ Exclude lookalikes. If a link is missing return no points."""
             points=[dict(text=p["text"], id=self.ids[p["source"] - 1]) for p in points],
         )
 
+    def table_first(self):
+        yield self.begin(
+            "Exact table lookup", "Match a unique first-column key in the question."
+        )
+        started = time.monotonic()
+        row, reason = self.idx.lookup.match(self.question)
+        elapsed = (time.monotonic() - started) * 1000
+        self.retrieval_ms += elapsed
+        if row is None:
+            yield self.event("step", reason, hits=[], lookup_ms=round(elapsed, 3))
+            yield self.finish(reason, [])
+            return
+        self.ids.append(row.chunk)
+        yield self.event(
+            "step",
+            f"{row.key} → {row.field}: {row.value}",
+            hits=[row.chunk],
+            lookup_ms=round(elapsed, 3),
+            info="Exact CSV match · no model call",
+        )
+        hits, _ = yield from self.search(
+            dict(tool=self.req.method, source=0, query=f"{row.value} {row.field}"),
+            linked=row.value,
+        )
+        if not hits:
+            yield self.finish("No matching passage for the linked value.", [])
+            return
+        points = yield from self.compose()
+        if not (
+            any(p["source"] == 1 and mentions(p["text"], row.value) for p in points)
+            and any(p["source"] != 1 for p in points)
+        ):
+            yield self.finish(
+                "Could not cite both the lookup row and a linked passage.", []
+            )
+            return
+        yield self.finish("Cited the CSV row and a linked passage", points)
+
     def run(self):
+        if self.req.mode == "lookup":
+            yield from self.table_first()
+            return
         if self.req.mode == "traditional":
             yield from self.search(
                 {"tool": self.req.method, "query": self.question, "source": 0}
