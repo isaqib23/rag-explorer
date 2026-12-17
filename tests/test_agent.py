@@ -65,11 +65,12 @@ def test_plans_routes_and_verifies(index, monkeypatch):
                 dict(text="Orchid ships in April.", source=3),
             ]
         ),
-        dict(supported=[True, True]),
+        dict(supported=[True]),
+        dict(complete=True),
         mode="agentic",
     )
     assert [e["tool"] for e in events if "tool" in e] == ["bm25", "tables", "web"]
-    assert events[-1]["usage"]["input"] == 72
+    assert events[-1]["usage"]["input"] == 84
     assert [p["id"] for p in events[-1]["points"]] == [1, 3]
 
 
@@ -85,6 +86,7 @@ def test_replan_on_unverified_claim(index, monkeypatch):
         dict(complete=True),
         draft,
         dict(supported=[True]),
+        dict(complete=True),
         mode="agentic",
         rounds=2,
     )
@@ -154,7 +156,8 @@ def test_table_value_does_not_prove_a_product_origin(index, monkeypatch):
                 dict(text="Tokyo costs 80.", source=1),
             ]
         ),
-        dict(supported=[True, True]),
+        dict(supported=[True]),
+        dict(complete=True),
         mode="agentic",
     )
     assert [e["tool"] for e in events if "tool" in e] == ["tables", "bm25"]
@@ -177,7 +180,7 @@ def test_repeated_plan_rechecks_the_question_without_searching_again(
     index, monkeypatch, complete
 ):
     again = dict(complete=False, query="Tokyo", tool="bm25")
-    answer = [draft, dict(supported=[True])] if complete else []
+    answer = [draft, dict(supported=[True]), dict(complete=True)] if complete else []
     events = run(
         index,
         monkeypatch,
@@ -286,3 +289,72 @@ def test_cross_encoder_cached_separately(index, monkeypatch):
         assert len(event["hits"]) == 1
         assert bool(event["reranking"]) == (enabled and status == "miss")
     assert calls == [2]
+
+
+@pytest.mark.parametrize("complete", [True, False, "yes"])
+def test_exact_passages_still_need_a_connected_answer(monkeypatch, complete):
+    second = "Tokyo" if complete is True else "London"
+    texts = ["Orchid ships to Tokyo.", f"{second} delivery takes 3 days."]
+    idx = Index(
+        [read_document("routes.md", "\n\n".join(texts).encode())],
+        Config(model="local-tfidf"),
+    )
+    events = run(
+        idx,
+        monkeypatch,
+        plan,
+        dict(complete=False, tool="bm25", query="delivery"),
+        dict(complete=True),
+        dict(points=[dict(text=t, source=i) for i, t in enumerate(texts, 1)]),
+        dict(complete=complete),
+        mode="agentic",
+        rounds=2,
+    )
+    assert bool(events[-1]["points"]) is (complete is True)
+    assert any(e.get("info", "").startswith("2 exact passages") for e in events)
+    assert events[-1]["title"] == "Check answer"
+
+
+def test_a_substring_cannot_drop_a_condition(monkeypatch):
+    idx = Index(
+        [
+            read_document(
+                "routes.md",
+                b"Orchid ships to Tokyo.\n\nOnly in April, Tokyo delivery takes 3 days.",
+            )
+        ],
+        Config(model="local-tfidf"),
+    )
+    events = run(
+        idx,
+        monkeypatch,
+        plan,
+        dict(complete=False, tool="bm25", query="delivery"),
+        dict(complete=True),
+        dict(
+            points=[
+                draft["points"][0],
+                dict(text="Tokyo delivery takes 3 days.", source=2),
+            ]
+        ),
+        dict(supported=[False]),
+        mode="agentic",
+        rounds=2,
+    )
+    assert not events[-1]["points"]
+    assert any(e.get("info", "").startswith("1 exact passages") for e in events)
+
+
+def test_invented_number_cannot_leave_partial_answer(index, monkeypatch):
+    events = run(
+        index,
+        monkeypatch,
+        plan,
+        dict(complete=True),
+        dict(
+            points=[draft["points"][0], dict(text="Orchid ships in 42 days.", source=1)]
+        ),
+        mode="agentic",
+        rounds=1,
+    )
+    assert not events[-1]["points"]
