@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/logo.svg" width="68" alt="">
   <h1>RAG Explorer</h1>
-  <p><strong>Follow a question from source document to cited answer.</strong></p>
+  <p><strong>An open-source, interactive playground to understand, visualize and benchmark Traditional and Agentic RAG.</strong></p>
   <p>
     <a href="#quick-start">Quick start</a> ·
     <a href="#try-an-experiment">First experiment</a> ·
@@ -12,9 +12,9 @@
   </p>
 </div>
 
-RAG Explorer is a local learning project for understanding retrieval-augmented generation. Ask questions about your documents, inspect the passages that reached the model, and watch traditional and agentic RAG run side by side.
+I built RAG Explorer as a personal learning and research project to understand how retrieval-augmented generation works. Run both pipelines side by side. See which passages reached the model, what triggered a second search and where an answer fell short.
 
-**What happens when the model has the right evidence and still refuses to answer?** In one small test, the agent found both required records for seven questions but answered only two. Changing how it checked the evidence brought that to seven complete answers. [Explore the before-and-after traces](benchmarks/README.md).
+**What happens when the model has the right evidence and still refuses to answer?** In a test of 12 synthetic questions, the agent found both required records for seven questions but answered only two completely. After I revised the evidence checks, it answered all seven with both citations. [Explore the before-and-after traces](benchmarks/README.md).
 
 ![Chrome showing the starter collection, five pipeline stages, a 3D vector projection, and ranked passages for a question about hallucinations](docs/playground-1440.png)
 
