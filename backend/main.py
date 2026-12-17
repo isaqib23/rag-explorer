@@ -81,7 +81,7 @@ async def lifespan(app):
         app.state.store.db.close()
 
 
-app = FastAPI(title="RAG Explorer", lifespan=lifespan)
+app = FastAPI(title="RAG Explorer", version="1.0.0", lifespan=lifespan)
 
 
 @app.get("/health")
