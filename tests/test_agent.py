@@ -358,3 +358,44 @@ def test_invented_number_cannot_leave_partial_answer(index, monkeypatch):
         rounds=1,
     )
     assert not events[-1]["points"]
+
+
+def test_malformed_review_retries_once_and_counts_tokens(index, monkeypatch):
+    from backend.generation import InvalidModelJSON
+
+    responses = iter([plan, None, {"complete": False, "query": "Tokyo"}, None])
+
+    def chat(system, data, structured, usage, name):
+        result = next(responses)
+        usage.update(input=10, output=650 if result is None else 20)
+        if result is None:
+            raise InvalidModelJSON("Incomplete JSON")
+        return result
+
+    monkeypatch.setattr("backend.agent.chat", chat)
+    req = Comparison(question="Orchid destination?", mode="agentic", rounds=2)
+    events = [json.loads(line) for line in Run(index, req).stream()]
+    assert [e["title"] for e in events if e["kind"] == "start"].count(
+        "Retry evidence check"
+    ) == 1
+    assert events[-1]["kind"] == "error" and events[-1]["searches"] == 2
+    assert events[-1]["usage"] == {"input": 40, "output": 1340}
+    assert all("points" not in e for e in events)
+
+
+def test_repaired_review_cannot_bypass_verification(index, monkeypatch):
+    from backend.generation import InvalidModelJSON
+
+    responses = iter([plan, None, {"complete": True}, draft, {"supported": [False]}])
+
+    def chat(*args, **kwargs):
+        result = next(responses)
+        if result is None:
+            raise InvalidModelJSON("Incomplete JSON")
+        return result
+
+    monkeypatch.setattr("backend.agent.chat", chat)
+    req = Comparison(question="Orchid destination?", mode="agentic", rounds=1)
+    events = list(Run(index, req).run())
+    assert events[-1]["searches"] == 1 and not events[-1]["points"]
+    assert any(e["title"] == "Verify claims" for e in events)

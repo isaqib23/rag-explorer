@@ -149,6 +149,10 @@ def chat_models():
     )
 
 
+class InvalidModelJSON(ValueError):
+    """The local model returned an incomplete or malformed structured answer."""
+
+
 def chat(system, payload, structured=False, usage=None, *, name=None):
     name = name or chat_models()[0]
     if name not in chat_models():
@@ -180,11 +184,18 @@ def chat(system, payload, structured=False, usage=None, *, name=None):
         if not content:
             raise ValueError
         if structured:
-            parsed = json.loads(content)
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as exc:
+                raise InvalidModelJSON(
+                    "The local model returned incomplete or invalid JSON."
+                ) from exc
             if not isinstance(parsed, dict):
                 raise ValueError
             return parsed
         return content
+    except InvalidModelJSON:
+        raise
     except (httpx.HTTPError, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise ValueError(
             f"Local chat failed. Check ollama pull {name} or switch to Extractive."
