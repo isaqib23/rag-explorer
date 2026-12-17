@@ -266,6 +266,31 @@ The study uses 12 hand-selected pairs of independent factual questions. Each ans
 
 Open `.local/scale/comparison.html` to inspect each pair, or use `summary.csv` and `results.csv` from the same folder. **Both passages** counts retrieval of both designated paragraphs across the lane's searches. **Both answers cited** requires each reference phrase to occur in an answer point citing its designated paragraph. Matching ignores case and punctuation and normalizes thousands separators and kilometer units. This strict check can miss valid paraphrases and alternate sources. Review the answers and citations alongside the scores. Empty answers count as abstentions. Token totals include all reported chat calls in each lane.
 
+### When the first search supplies the next query
+
+This Chrome experiment uses 12 fictional questions and 120 shuffled paragraphs. For example, the first document names the depot for a product. The second lists delivery times by depot. The question omits the depot name and the number of days. A second version changes the assignments while keeping the directory and questions fixed.
+
+With Google Chrome installed and Ollama serving `all-minilm` and `qwen2.5:7b`, start a separate in-memory instance.
+
+```sh
+pnpm build
+RAG_DB=:memory: DATABASE_URL='' EMBED_MODEL=all-minilm GROQ_API_KEY='' CHAT_MODEL=qwen2.5:7b OLLAMA_URL=http://127.0.0.1:11434 uv run uvicorn backend.main:app --port 18793 --host 127.0.0.1
+```
+
+In another terminal, run the following commands from the repository root.
+
+```sh
+node scripts/dependency.mjs
+node scripts/dependency.mjs --one-hit
+uv run python -m scripts.dependency_report
+```
+
+The first command tests two and four hits per search on the original data, then two on the changed data. Use `--changed-only` to repeat that last batch. The second command tests one hit per search on the original data. Each setting runs once per question after a warmup. Both lanes share Ollama, so times include queueing. The baseline uses hybrid retrieval and the agent chooses its searches. Caching, reranking and question splitting are off.
+
+Compare traditional k=4 with agentic k=2 for a maximum of four passages each, or traditional k=2 with agentic k=1 for two. Repeated passages count against that limit. These comparisons match the retrieval budget only. The agent can use more model calls and tokens.
+
+Inspect `.local/dependency/summary.csv` and `comparison.csv` alongside the exported traces. **Found via clue** requires that the first search found the assignment alone out of the two target records, the follow-up added the newly discovered name and the second search found its directory entry. **Complete** requires both expected facts with their corresponding citations and no unrelated citations. The scorer checks names and numbers, so review the wording for contradictions. Errors count as unsuccessful answers and are listed separately from abstentions. Token counts for errors may be incomplete.
+
 ## Code guide
 
 | Area | Where to start |
