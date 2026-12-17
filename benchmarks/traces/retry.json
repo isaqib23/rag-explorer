@@ -1,0 +1,513 @@
+{
+  "settings": {
+    "question": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+    "source": "",
+    "model": "qwen2.5:7b",
+    "k": 2,
+    "rounds": 2,
+    "step_seconds": 60,
+    "cache": false,
+    "cross_encoder": false,
+    "split": false,
+    "method": "hybrid"
+  },
+  "traditional": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0,
+        "elapsed": 0.5,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 15.3,
+        "elapsed": 15.8,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0,
+        "elapsed": 16.2,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0.7,
+        "elapsed": 16.9,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 16.371,
+        "cache": "off",
+        "lookup_ms": 16.371,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          11,
+          93
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 17.1,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 16.371
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 1718.2,
+        "elapsed": 1735.4,
+        "searches": 1,
+        "usage": {
+          "input": 320,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 16.371,
+        "hits": [
+          11,
+          93
+        ],
+        "info": ""
+      },
+      {
+        "kind": "done",
+        "title": "Write answer",
+        "detail": "Single search complete",
+        "ms": 1718.6,
+        "elapsed": 1735.8,
+        "searches": 1,
+        "usage": {
+          "input": 320,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 16.371,
+        "points": [
+          {
+            "text": "The Calligraphy workshop is held in the Lagoon room.",
+            "id": 11
+          },
+          {
+            "text": "The Palm room has 62 seats.",
+            "id": 93
+          }
+        ]
+      }
+    ]
+  },
+  "agentic": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Plan",
+        "detail": "Identify the facts to look up and choose a tool.",
+        "ms": 0,
+        "elapsed": 0.2,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Plan",
+        "detail": "Find room hosting Calligraphy workshop\nFind number of seats in that room",
+        "ms": 863.4,
+        "elapsed": 863.6,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "First tool · Hybrid search"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0,
+        "elapsed": 864,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 9,
+        "elapsed": 873,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0,
+        "elapsed": 873.4,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0.5,
+        "elapsed": 873.9,
+        "searches": 1,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911,
+        "cache": "off",
+        "lookup_ms": 9.911,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          11,
+          29
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 1.",
+        "ms": 0,
+        "elapsed": 874.1,
+        "searches": 1,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911
+      },
+      {
+        "kind": "step",
+        "title": "Check evidence",
+        "detail": "Invalid review JSON. Retrying once with a shorter format.",
+        "ms": 12414.3,
+        "elapsed": 13288.4,
+        "searches": 1,
+        "usage": {
+          "input": 571,
+          "output": 695
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911
+      },
+      {
+        "kind": "start",
+        "title": "Retry evidence check",
+        "detail": "Review the same passages without another search.",
+        "ms": 0,
+        "elapsed": 13288.9,
+        "searches": 1,
+        "usage": {
+          "input": 571,
+          "output": 695
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911
+      },
+      {
+        "kind": "step",
+        "title": "Retry evidence check",
+        "detail": "More evidence needed",
+        "ms": 465.6,
+        "elapsed": 13754.4,
+        "searches": 1,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911,
+        "info": "Next tool · Hybrid search"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Lagoon room seats",
+        "ms": 0,
+        "elapsed": 13754.8,
+        "searches": 1,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Lagoon room seats",
+        "ms": 8.9,
+        "elapsed": 13763.7,
+        "searches": 1,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Lagoon room seats",
+        "ms": 0,
+        "elapsed": 13764.1,
+        "searches": 1,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.911
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Lagoon room seats",
+        "ms": 0.5,
+        "elapsed": 13764.6,
+        "searches": 2,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757,
+        "cache": "off",
+        "lookup_ms": 9.845,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          95,
+          63
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 2.",
+        "ms": 0,
+        "elapsed": 13764.9,
+        "searches": 2,
+        "usage": {
+          "input": 705,
+          "output": 712
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757
+      },
+      {
+        "kind": "step",
+        "title": "Check evidence",
+        "detail": "The model found evidence for every goal.",
+        "ms": 668.5,
+        "elapsed": 14433.4,
+        "searches": 2,
+        "usage": {
+          "input": 1133,
+          "output": 739
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757,
+        "info": "Ready to answer"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 14433.9,
+        "searches": 2,
+        "usage": {
+          "input": 1133,
+          "output": 739
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 977.4,
+        "elapsed": 15411.3,
+        "searches": 2,
+        "usage": {
+          "input": 1546,
+          "output": 786
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757,
+        "hits": [
+          11,
+          95
+        ],
+        "info": ""
+      },
+      {
+        "kind": "start",
+        "title": "Verify claims",
+        "detail": "Check each statement against its own citation.",
+        "ms": 0,
+        "elapsed": 15411.7,
+        "searches": 2,
+        "usage": {
+          "input": 1546,
+          "output": 786
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757
+      },
+      {
+        "kind": "step",
+        "title": "Verify claims",
+        "detail": "2 of 2 supported by their citations.",
+        "ms": 0.3,
+        "elapsed": 15412,
+        "searches": 2,
+        "usage": {
+          "input": 1546,
+          "output": 786
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757,
+        "info": "2 exact passages · 0 checked by model",
+        "hits": [
+          11,
+          95
+        ]
+      },
+      {
+        "kind": "start",
+        "title": "Check answer",
+        "detail": "Check that the cited facts answer the whole question.",
+        "ms": 0,
+        "elapsed": 15412.3,
+        "searches": 2,
+        "usage": {
+          "input": 1546,
+          "output": 786
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757
+      },
+      {
+        "kind": "step",
+        "title": "Check answer",
+        "detail": "All parts answered.",
+        "ms": 194.4,
+        "elapsed": 15606.7,
+        "searches": 2,
+        "usage": {
+          "input": 1695,
+          "output": 792
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757
+      },
+      {
+        "kind": "done",
+        "title": "Check answer",
+        "detail": "Citations and answer checked",
+        "ms": 194.8,
+        "elapsed": 15607.1,
+        "searches": 2,
+        "usage": {
+          "input": 1695,
+          "output": 792
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.757,
+        "points": [
+          {
+            "text": "The Calligraphy workshop is held in the Lagoon room.",
+            "id": 11
+          },
+          {
+            "text": "The Lagoon room has 80 seats.",
+            "id": 95
+          }
+        ]
+      }
+    ]
+  },
+  "decomposed": {
+    "events": []
+  }
+}

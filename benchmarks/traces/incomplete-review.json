@@ -1,0 +1,271 @@
+{
+  "settings": {
+    "question": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+    "source": "",
+    "model": "qwen2.5:7b",
+    "k": 2,
+    "rounds": 2,
+    "step_seconds": 60,
+    "cache": false,
+    "cross_encoder": false,
+    "split": false,
+    "method": "hybrid"
+  },
+  "traditional": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0,
+        "elapsed": 0.3,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 22.8,
+        "elapsed": 23.1,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0,
+        "elapsed": 23.5,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Which room hosts the Calligraphy workshop, and how many seats does that room have?",
+        "ms": 0.6,
+        "elapsed": 24,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 23.774,
+        "cache": "off",
+        "lookup_ms": 23.774,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          11,
+          93
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 24.3,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 23.774
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 1828.4,
+        "elapsed": 1852.6,
+        "searches": 1,
+        "usage": {
+          "input": 320,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 23.774,
+        "hits": [
+          11,
+          93
+        ],
+        "info": ""
+      },
+      {
+        "kind": "done",
+        "title": "Write answer",
+        "detail": "Single search complete",
+        "ms": 1828.8,
+        "elapsed": 1853,
+        "searches": 1,
+        "usage": {
+          "input": 320,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 23.774,
+        "points": [
+          {
+            "text": "The Calligraphy workshop is held in the Lagoon room.",
+            "id": 11
+          },
+          {
+            "text": "The Palm room has 62 seats.",
+            "id": 93
+          }
+        ]
+      }
+    ]
+  },
+  "agentic": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Plan",
+        "detail": "Identify the facts to look up and choose a tool.",
+        "ms": 0,
+        "elapsed": 0.4,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Plan",
+        "detail": "Find room hosting Calligraphy workshop\nFind number of seats in that room",
+        "ms": 924.8,
+        "elapsed": 925.3,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "First tool · Hybrid search"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0,
+        "elapsed": 925.7,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 9.9,
+        "elapsed": 935.7,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0,
+        "elapsed": 936.1,
+        "searches": 0,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Calligraphy workshop room seats",
+        "ms": 0.7,
+        "elapsed": 936.8,
+        "searches": 1,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.07,
+        "cache": "off",
+        "lookup_ms": 11.07,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          11,
+          29
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 1.",
+        "ms": 0,
+        "elapsed": 937.1,
+        "searches": 1,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.07
+      },
+      {
+        "kind": "error",
+        "title": "Check evidence",
+        "detail": "Local chat failed. Check ollama pull qwen2.5:7b or switch to Extractive.",
+        "ms": 13116.3,
+        "elapsed": 14053.4,
+        "searches": 1,
+        "usage": {
+          "input": 214,
+          "output": 45
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.07
+      }
+    ]
+  },
+  "decomposed": {
+    "events": []
+  }
+}

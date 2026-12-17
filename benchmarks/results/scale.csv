@@ -1,0 +1,9 @@
+passages,k,pipeline,runs,both_passages,both_answers_cited,cited_parts,abstained,mean_searches,mean_tokens,median_seconds
+120,1,traditional,12,0,0,8,4,1,477.2,1.995
+120,1,agentic,12,9,0,0,12,2.33,2162.7,5.192
+120,3,traditional,12,10,8,20,0,1,798.9,2.509
+120,3,agentic,12,12,0,0,12,2.5,3681.9,6.901
+10000,1,traditional,12,0,0,8,4,1,475.6,1.794
+10000,1,agentic,12,5,0,0,12,2.25,2096.6,4.441
+10000,3,traditional,12,7,7,18,1,1,802.1,2.333
+10000,3,agentic,12,9,0,0,12,2.83,4599.2,7.548

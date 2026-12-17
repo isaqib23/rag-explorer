@@ -1,0 +1,508 @@
+{
+  "settings": {
+    "question": "Which depot ships the Marigold product line, and how many days does delivery take from that depot?",
+    "source": "",
+    "model": "qwen2.5:7b",
+    "k": 2,
+    "rounds": 2,
+    "step_seconds": 60,
+    "cache": false,
+    "cross_encoder": false,
+    "split": false,
+    "method": "hybrid"
+  },
+  "traditional": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Which depot ships the Marigold product line, and how many days does delivery take from that depot?",
+        "ms": 0,
+        "elapsed": 0.3,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Which depot ships the Marigold product line, and how many days does delivery take from that depot?",
+        "ms": 11.5,
+        "elapsed": 11.8,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Which depot ships the Marigold product line, and how many days does delivery take from that depot?",
+        "ms": 0,
+        "elapsed": 12.2,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Which depot ships the Marigold product line, and how many days does delivery take from that depot?",
+        "ms": 2.9,
+        "elapsed": 15.2,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 14.904,
+        "cache": "off",
+        "lookup_ms": 14.904,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          37,
+          30
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 15.7,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 14.904
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "1 cited point",
+        "ms": 1486.1,
+        "elapsed": 1501.8,
+        "searches": 1,
+        "usage": {
+          "input": 328,
+          "output": 27
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 14.904,
+        "hits": [
+          37
+        ],
+        "info": ""
+      },
+      {
+        "kind": "done",
+        "title": "Write answer",
+        "detail": "Single search complete",
+        "ms": 1486.5,
+        "elapsed": 1502.2,
+        "searches": 1,
+        "usage": {
+          "input": 328,
+          "output": 27
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 14.904,
+        "points": [
+          {
+            "text": "The Marigold product line ships from the Bristol depot.",
+            "id": 37
+          }
+        ]
+      }
+    ]
+  },
+  "agentic": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Plan",
+        "detail": "Identify the facts to look up and choose a tool.",
+        "ms": 0,
+        "elapsed": 0.3,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Plan",
+        "detail": "Find depot for Marigold product line\nFind delivery time from that depot",
+        "ms": 943.8,
+        "elapsed": 944.1,
+        "searches": 0,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "First tool · Hybrid search"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Marigold product line depot delivery time",
+        "ms": 0,
+        "elapsed": 944.5,
+        "searches": 0,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Marigold product line depot delivery time",
+        "ms": 10.2,
+        "elapsed": 954.7,
+        "searches": 0,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Marigold product line depot delivery time",
+        "ms": 0,
+        "elapsed": 955.2,
+        "searches": 0,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Marigold product line depot delivery time",
+        "ms": 0.5,
+        "elapsed": 955.7,
+        "searches": 1,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192,
+        "cache": "off",
+        "lookup_ms": 11.192,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          37,
+          80
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 1.",
+        "ms": 0,
+        "elapsed": 956,
+        "searches": 1,
+        "usage": {
+          "input": 218,
+          "output": 49
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192
+      },
+      {
+        "kind": "step",
+        "title": "Check evidence",
+        "detail": "Delivery time from the Bristol depot",
+        "ms": 1470.7,
+        "elapsed": 2426.7,
+        "searches": 1,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192,
+        "info": "Next tool · Hybrid search"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Marigold product line Bristol depot delivery time",
+        "ms": 0,
+        "elapsed": 2427.1,
+        "searches": 1,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Marigold product line Bristol depot delivery time",
+        "ms": 7.5,
+        "elapsed": 2434.6,
+        "searches": 1,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Marigold product line Bristol depot delivery time",
+        "ms": 0,
+        "elapsed": 2434.9,
+        "searches": 1,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 11.192
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Marigold product line Bristol depot delivery time",
+        "ms": 0.6,
+        "elapsed": 2435.5,
+        "searches": 2,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572,
+        "cache": "off",
+        "lookup_ms": 8.381,
+        "info": "2 matches · 1 new",
+        "reranking": null,
+        "hits": [
+          37,
+          66
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 2.",
+        "ms": 0,
+        "elapsed": 2435.7,
+        "searches": 2,
+        "usage": {
+          "input": 582,
+          "output": 93
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "step",
+        "title": "Check evidence",
+        "detail": "Delivery time from the Bristol depot for Marigold product line",
+        "ms": 1030.4,
+        "elapsed": 3466.2,
+        "searches": 2,
+        "usage": {
+          "input": 998,
+          "output": 143
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572,
+        "info": "Search limit reached"
+      },
+      {
+        "kind": "start",
+        "title": "Recheck question",
+        "detail": "Check the original question without the extra planning goals.",
+        "ms": 0,
+        "elapsed": 3466.5,
+        "searches": 2,
+        "usage": {
+          "input": 998,
+          "output": 143
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "step",
+        "title": "Recheck question",
+        "detail": "The model found direct evidence for the question.",
+        "ms": 326,
+        "elapsed": 3792.5,
+        "searches": 2,
+        "usage": {
+          "input": 1165,
+          "output": 152
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 3792.9,
+        "searches": 2,
+        "usage": {
+          "input": 1165,
+          "output": 152
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 972.7,
+        "elapsed": 4765.7,
+        "searches": 2,
+        "usage": {
+          "input": 1557,
+          "output": 199
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572,
+        "hits": [
+          37,
+          66
+        ],
+        "info": ""
+      },
+      {
+        "kind": "start",
+        "title": "Verify claims",
+        "detail": "Check each statement against its own citation.",
+        "ms": 0,
+        "elapsed": 4766,
+        "searches": 2,
+        "usage": {
+          "input": 1557,
+          "output": 199
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "step",
+        "title": "Verify claims",
+        "detail": "2 of 2 supported by their citations.",
+        "ms": 0.2,
+        "elapsed": 4766.3,
+        "searches": 2,
+        "usage": {
+          "input": 1557,
+          "output": 199
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572,
+        "info": "2 exact passages · 0 checked by model",
+        "hits": [
+          37,
+          66
+        ]
+      },
+      {
+        "kind": "start",
+        "title": "Check answer",
+        "detail": "Check that the cited facts answer the whole question.",
+        "ms": 0,
+        "elapsed": 4766.5,
+        "searches": 2,
+        "usage": {
+          "input": 1557,
+          "output": 199
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "step",
+        "title": "Check answer",
+        "detail": "All parts answered.",
+        "ms": 205,
+        "elapsed": 4971.5,
+        "searches": 2,
+        "usage": {
+          "input": 1710,
+          "output": 205
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572
+      },
+      {
+        "kind": "done",
+        "title": "Check answer",
+        "detail": "Citations and answer checked",
+        "ms": 205.3,
+        "elapsed": 4971.8,
+        "searches": 2,
+        "usage": {
+          "input": 1710,
+          "output": 205
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 19.572,
+        "points": [
+          {
+            "text": "The Marigold product line ships from the Bristol depot.",
+            "id": 37
+          },
+          {
+            "text": "Delivery from the Bristol depot takes 4 days.",
+            "id": 66
+          }
+        ]
+      }
+    ]
+  },
+  "decomposed": {
+    "events": []
+  }
+}

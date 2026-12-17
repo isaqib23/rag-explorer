@@ -1,0 +1,9 @@
+assignments,k,mode,runs,both_passages,used_new_clue,found_via_clue,complete,complete_via_clue,abstained,error,median_seconds,mean_tokens
+original,2,traditional,12,0,0,0,0,0,0,0,1.744,363.3
+original,2,agentic,12,7,9,7,7,7,5,0,4.363,1492.5
+original,4,traditional,12,1,0,0,1,0,0,0,1.894,420.8
+original,4,agentic,12,11,10,10,4,3,8,0,4.371,1618.2
+changed,2,traditional,12,0,0,0,0,0,0,0,1.775,364.3
+changed,2,agentic,12,9,9,9,6,6,6,0,4.183,1528.4
+original,1,traditional,12,0,0,0,0,0,0,0,1.475,321.6
+original,1,agentic,12,2,8,2,2,2,10,0,3.451,1109.6
