@@ -122,3 +122,53 @@ test("cache is opt-in and reuses only repeated retrieval", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.locator("body").evaluate((el) => el.scrollWidth)).toBe(390);
 });
+
+test("table lookup shows the matched row and linked passage in a three-way run", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.goto("/#explorer");
+  await button("Knowledge base").click();
+  await page.getByLabel("Replace collection on import").check();
+  page.on("dialog", (d) => d.accept());
+  await page.locator("input[type=file]").setInputFiles([
+    {
+      name: "routes.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Product,Depot\nOpal,Milan\nAmber,Bristol"),
+    },
+    {
+      name: "times.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "Delivery from the Milan depot takes 11 days.\n\nDelivery from the Bristol depot takes 4 days.",
+      ),
+    },
+  ]);
+  await expect(page.getByText("Chunks · 4", { exact: true })).toBeVisible();
+  await button("Compare RAG").click();
+  const toggle = page.getByLabel("Include table lookup");
+  await page.getByLabel("Sources", { exact: true }).selectOption("routes.csv");
+  await expect(toggle).toBeDisabled();
+  await page.getByLabel("Sources", { exact: true }).selectOption("");
+  await page.getByLabel("Hits per search").selectOption("1");
+  await toggle.check();
+  await expect(page.getByLabel("Passage budget")).toHaveValue("4");
+  await page
+    .getByLabel("Comparison question")
+    .fill("Which depot ships Opal and how many days does delivery take?");
+  await button("Run all three").click();
+  await expect(button("Export trace")).toBeVisible({ timeout: 100000 });
+  const lane = page.locator(".rag-lane.lookup");
+  await expect(lane).toContainText("Opal → Depot: Milan");
+  await expect(lane).toContainText("Milan Depot");
+  await lane.locator(".trace-list .trace-source").first().click();
+  await expect(page.getByRole("dialog")).toContainText("Product: Opal");
+  await button("Close").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth)).toBe(390);
+  await toggle.uncheck();
+  await expect(page.getByLabel("Hits per search")).toHaveValue("1");
+});

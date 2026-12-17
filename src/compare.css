@@ -504,3 +504,13 @@
     margin-inline-start: 0;
   }
 }
+.rag-lane.lookup {
+  --accent: #087861;
+  --tint: #e7f9f4;
+}
+.table-help {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 14px 0 0;
+}

@@ -12,6 +12,7 @@ import {
   Search,
   Square,
   Timer,
+  Table2,
 } from "lucide-react";
 import {
   api,
@@ -27,6 +28,7 @@ import "./compare.css";
 
 const modes = ["traditional", "decomposed", "agentic"] as const;
 const pair = ["traditional", "agentic"] as const;
+const withLookup = ["traditional", "lookup", "agentic"] as const;
 type Review = { covered: boolean[]; supported: boolean[] };
 function Result({ label, flags }: { label: string; flags: boolean[] }) {
   return (
@@ -40,7 +42,7 @@ function Result({ label, flags }: { label: string; flags: boolean[] }) {
     </div>
   );
 }
-type Mode = (typeof modes)[number];
+type Mode = (typeof modes)[number] | "lookup";
 type Settings = {
   question: string;
   k: number;
@@ -49,6 +51,7 @@ type Settings = {
   cache: boolean;
   cross_encoder: boolean;
   split: boolean;
+  tableFirst: boolean;
   source: string;
   model: string;
   method: keyof typeof methods;
@@ -76,6 +79,8 @@ type Session = {
   traditional: Lane;
   agentic: Lane;
   decomposed: Lane;
+  lookup: Lane;
+  order?: Mode[];
   reviews?: Partial<Record<Mode, Review>>;
 };
 function finished(lane: Lane) {
@@ -100,7 +105,11 @@ async function stream(
     {
       method: "POST",
       headers: { ...headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ ...settings, mode }),
+      body: JSON.stringify({
+        ...settings,
+        mode,
+        k: settings.tableFirst && mode === "agentic" ? 2 : settings.k,
+      }),
       signal,
     },
   );
@@ -150,12 +159,15 @@ function Timeline({
 }) {
   const agent = mode === "agentic";
   const split = mode === "decomposed";
-  const Icon = agent ? Bot : split ? Split : Search;
+  const lookup = mode === "lookup";
+  const Icon = agent ? Bot : split ? Split : lookup ? Table2 : Search;
   const title = agent
     ? "Agentic RAG"
     : split
       ? "Split questions"
-      : "Traditional RAG";
+      : lookup
+        ? "Table first"
+        : "Traditional RAG";
   const events = lane?.events ?? [];
   const last = events.at(-1);
   const fault = lane?.failure || (last?.kind === "error" && last.detail);
@@ -172,7 +184,9 @@ function Timeline({
           ? "Complete"
           : "Inconclusive"
         : active
-          ? "Running"
+          ? last
+            ? "Running"
+            : "Queued"
           : "Ready";
   const trail = events.filter((e) => e.kind === "step");
   const usage = last?.usage;
@@ -215,7 +229,9 @@ function Timeline({
               ? "Plans, searches and checks evidence"
               : split
                 ? "One search per part, then check matches"
-                : "One search and one answer"}
+                : lookup
+                  ? "Exact row, then one search"
+                  : "One search and one answer"}
           </small>
         </div>
         <span
@@ -229,9 +245,10 @@ function Timeline({
       <div className="lane-stats">
         <span>
           <Timer />
-          {lane ? time(active ? clock : (last?.elapsed ?? 0)) : "—"}
+          {last ? time(active ? clock : last.elapsed) : "—"}
         </span>
         <span>
+          {lookup && last && "1 lookup + "}
           {last?.searches ?? 0} {last?.searches === 1 ? "search" : "searches"}
         </span>
         <span
@@ -260,7 +277,9 @@ function Timeline({
             ? ["Plan", "Search", "Verify", "Answer"]
             : split
               ? ["Split", "Search", "Check"]
-              : ["Embed", "Search", "Answer"]
+              : lookup
+                ? ["Lookup", "Search", "Answer"]
+                : ["Embed", "Search", "Answer"]
           ).map((label, i) => (
             <div key={label}>
               {i !== 0 && <ArrowRight />}
@@ -272,7 +291,9 @@ function Timeline({
               ? "If a fact is missing, the agent can switch tools and search again. Each claim is checked against its citation."
               : split
                 ? "Search each part separately. Only weak results trigger an agent."
-                : "The model answers from the first set of matches. Open a passage to see exactly what the search returned."}
+                : lookup
+                  ? "Find a unique CSV key in the question, then search other documents for the value in its second column."
+                  : "The model answers from the first set of matches. Open a passage to see exactly what the search returned."}
           </p>
         </div>
       ) : (
@@ -384,7 +405,7 @@ export function Compare({
   question,
   open,
 }: Shared & { question: string }) {
-  const [settings, edit] = useState<Settings>({
+  const [preferences, edit] = useState<Settings>({
     question,
     source: "",
     model: idx.chat,
@@ -394,14 +415,28 @@ export function Compare({
     cache: false,
     cross_encoder: false,
     split: false,
+    tableFirst: false,
     method: "hybrid",
   });
+  const settings = preferences.tableFirst
+    ? { ...preferences, k: 4, rounds: 2, split: false }
+    : preferences;
   const [session, setSession] = useState<Session>();
   const [clock, tick] = useState(0);
+  const started = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const [scoring, score] = useState(false);
   const [scoreError, report] = useState("");
-  const visible = (session?.settings.split ?? settings.split) ? modes : pair;
+  const displayed = session?.settings ?? settings;
+  const visible = displayed.tableFirst
+    ? withLookup
+    : displayed.split
+      ? modes
+      : pair;
+  const canLookup =
+    idx.sources.some((s) => /\.csv$/i.test(s)) &&
+    idx.sources.some((s) => !/\.csv$/i.test(s));
+  const rotation = useRef(0);
   const running = !!session && visible.some((mode) => !finished(session[mode]));
   const parts = session?.decomposed.events.find((e) => e.parts)?.parts;
   async function assess() {
@@ -430,27 +465,41 @@ export function Compare({
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!running) return;
-    const start = performance.now();
-    const timer = setInterval(() => tick(performance.now() - start), 200);
+    const timer = setInterval(
+      () => tick(performance.now() - started.current),
+      200,
+    );
     return () => clearInterval(timer);
   }, [running]);
   function update(patch: Partial<Settings>) {
     edit((s) => ({ ...s, ...patch }));
   }
-  function run() {
+  async function run() {
     if (scoring || running || !settings.question.trim() || !idx.chunks.length)
       return;
     const ctrl = new AbortController();
     controller.current = ctrl;
+    started.current = performance.now();
     tick(0);
     report("");
+    const offset = settings.tableFirst ? rotation.current++ % 3 : 0;
+    const order = settings.tableFirst
+      ? [...withLookup.slice(offset), ...withLookup.slice(0, offset)]
+      : undefined;
     setSession({
       settings,
       traditional: { events: [] },
       agentic: { events: [] },
       decomposed: { events: [] },
+      lookup: { events: [] },
+      order,
     });
-    for (const mode of settings.split ? modes : pair) {
+    for (const mode of order ?? (settings.split ? modes : pair)) {
+      if (ctrl.signal.aborted) break;
+      if (order) {
+        started.current = performance.now();
+        tick(0);
+      }
       function append(event?: TraceEvent, failure?: string) {
         if (ctrl.signal.aborted) return;
         setSession(
@@ -466,9 +515,14 @@ export function Compare({
             },
         );
       }
-      stream(idx.revision, settings, mode, ctrl.signal, append).catch(
-        (error: Error) => append(undefined, error.message),
-      );
+      const pending = stream(
+        idx.revision,
+        settings,
+        mode,
+        ctrl.signal,
+        append,
+      ).catch((error: Error) => append(undefined, error.message));
+      if (order) await pending;
     }
   }
   function stop() {
@@ -522,7 +576,8 @@ export function Compare({
               }}
               className="secondary"
             >
-              <Square /> {settings.split ? "Stop all" : "Stop both"}
+              <Square />{" "}
+              {settings.split || settings.tableFirst ? "Stop all" : "Stop both"}
             </button>
           ) : (
             <button
@@ -533,7 +588,9 @@ export function Compare({
               }
             >
               <GitCompareArrows />{" "}
-              {settings.split ? "Run all three" : "Run both"}
+              {settings.split || settings.tableFirst
+                ? "Run all three"
+                : "Run both"}
             </button>
           )}
         </div>
@@ -554,6 +611,7 @@ export function Compare({
             Sources
             <select
               aria-label="Sources"
+              disabled={settings.tableFirst}
               value={settings.source}
               onChange={(e) => update({ source: e.target.value })}
             >
@@ -564,9 +622,15 @@ export function Compare({
             </select>
           </label>
           <label>
-            Traditional search
+            {settings.tableFirst
+              ? "Single search and lookup"
+              : "Traditional search"}
             <select
-              aria-label="Traditional search"
+              aria-label={
+                settings.tableFirst
+                  ? "Single search and lookup"
+                  : "Traditional search"
+              }
               value={settings.method}
               onChange={(e) =>
                 update({ method: e.target.value as Settings["method"] })
@@ -580,9 +644,12 @@ export function Compare({
             </select>
           </label>
           <label>
-            Hits per search
+            {settings.tableFirst ? "Passage budget" : "Hits per search"}
             <select
-              aria-label="Hits per search"
+              aria-label={
+                settings.tableFirst ? "Passage budget" : "Hits per search"
+              }
+              disabled={settings.tableFirst}
               value={settings.k}
               onChange={(e) => update({ k: Number(e.target.value) })}
             >
@@ -595,6 +662,7 @@ export function Compare({
             Agent search limit
             <select
               aria-label="Agent search limit"
+              disabled={settings.tableFirst}
               value={settings.rounds}
               onChange={(e) => update({ rounds: Number(e.target.value) })}
             >
@@ -609,7 +677,7 @@ export function Compare({
             <input
               type="checkbox"
               checked={settings.split}
-              disabled={running || scoring}
+              disabled={running || scoring || settings.tableFirst}
               onChange={(e) => {
                 update({ split: e.target.checked });
                 report("");
@@ -619,6 +687,20 @@ export function Compare({
             Include split questions
           </label>
           <Hint text="Each part uses the selected search method. A weak match triggers the agent with its own search limit. Confidence uses word overlap and vector similarity, not a guarantee of correctness." />
+          <label className="cache-option">
+            <input
+              type="checkbox"
+              checked={settings.tableFirst}
+              disabled={running || scoring || !canLookup || !!settings.source}
+              onChange={(e) => {
+                update({ tableFirst: e.target.checked });
+                report("");
+                setSession(undefined);
+              }}
+            />
+            Include table lookup
+          </label>
+          <Hint text="Choose All documents. Import a two-column CSV with unique keys and a separate document describing the linked values. Mention one key in your question. This comparison runs each pipeline separately with four passages at most." />
           <label className="cache-option">
             <input
               type="checkbox"
@@ -656,6 +738,13 @@ export function Compare({
           </label>
           <Hint text="If a step runs over this limit, its pipeline stops. Time waiting for Ollama counts. The other pipelines can still finish." />
         </div>
+        {settings.tableFirst && (
+          <p className="table-help">
+            Use one exact CSV key in your question. Runs take turns to avoid
+            model queues. Traditional gets four hits, table first gets one row
+            plus three hits, and the agent gets two searches of two hits each.
+          </p>
+        )}
       </form>
       <div className="compare-note">
         {!idx.chunks.length ? (
@@ -667,8 +756,11 @@ export function Compare({
               <small>
                 {session.settings.model} ·{" "}
                 {session.settings.source || "All documents"} ·{" "}
-                {methods[session.settings.method]} baseline · Top{" "}
-                {session.settings.k} · Up to {session.settings.rounds} agent{" "}
+                {methods[session.settings.method]} baseline ·{" "}
+                {session.settings.tableFirst
+                  ? "4 passages per pipeline"
+                  : "Top " + session.settings.k}{" "}
+                · Up to {session.settings.rounds} agent{" "}
                 {session.settings.rounds === 1 ? "search" : "searches"} ·{" "}
                 {session.settings.step_seconds} s per step · Cache{" "}
                 {session.settings.cache ? "on" : "off"}
@@ -676,6 +768,11 @@ export function Compare({
               </small>
             </div>
           </div>
+        ) : settings.tableFirst ? (
+          <small>
+            Each lookup uses the first CSV column as the key and the second as
+            the search term.
+          </small>
         ) : idx.sources.includes("RAG_Fundamentals.md") ? (
           <button
             onClick={() =>
