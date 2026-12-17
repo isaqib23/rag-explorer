@@ -1,0 +1,10 @@
+assignments,mode,runs,both_passages,used_new_clue,found_via_clue,complete,complete_via_clue,abstained,error,median_seconds,mean_tokens,median_retrieval_ms,median_lookup_ms
+original,traditional,12,1,0,0,1,0,0,0,0.943,417.2,10.003,
+original,lookup,12,12,12,12,12,12,0,0,0.958,369.1,7.444,0.078
+original,agentic,12,0,4,0,0,0,12,0,2.932,1220.2,2.62,
+changed,traditional,12,0,0,0,0,0,1,0,0.949,414.1,9.267,
+changed,lookup,12,12,12,12,12,12,0,0,0.986,370.5,7.48,0.015
+changed,agentic,12,0,3,0,0,0,12,0,3.102,1177.6,2.069,
+combined,traditional,24,1,0,0,1,0,1,0,0.947,415.6,9.529,
+combined,lookup,24,24,24,24,24,24,0,0,0.978,369.8,7.444,0.044
+combined,agentic,24,0,7,0,0,0,24,0,3.046,1198.9,2.551,

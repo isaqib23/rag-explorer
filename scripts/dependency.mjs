@@ -3,14 +3,16 @@ import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-const root = ".local/dependency/";
+const tableFirst = process.argv.includes("--table-first");
+const root = tableFirst ? ".local/table-first/" : ".local/dependency/";
 const oneHit = process.argv.includes("--one-hit");
 const changedOnly = process.argv.includes("--changed-only");
-assert.ok(!(oneHit && changedOnly));
+assert.ok(!(oneHit && (changedOnly || tableFirst)));
 await mkdir(root, { recursive: true });
 const domains = [
   {
     name: "shipping",
+    columns: ["Product line", "Depot"],
     items:
       "Marigold Summit Driftwood Coral Opal Slate Jasper Lumen Quartz Tundra Fennel Birch Aspen Quill River Flint Spruce Linden Violet Amber",
     links:
@@ -26,6 +28,7 @@ const domains = [
   },
   {
     name: "support",
+    columns: ["Service", "Team"],
     items:
       "Lantern Beacon Quartzite Harbor Northwind Sunrise Cloudburst Finch Eclipse Orchard Nimbus Arrow Copper Redwood Frost Monarch Tide Radar Summitview Willow",
     links:
@@ -42,6 +45,7 @@ const domains = [
   },
   {
     name: "events",
+    columns: ["Workshop", "Room"],
     items:
       "Mosaic Pottery Calligraphy Origami Typography Robotics Sketching Sculpting Painting Photography Ceramics Knitting Woodworking Coding Weaving Design Writing Animation Printing Chess",
     links:
@@ -65,10 +69,12 @@ function shuffle(rows, seed) {
   return a;
 }
 function dataset(changed) {
+  const tables = [];
   const first = [],
     second = [],
     queries = [];
   for (const [group, d] of domains.entries()) {
+    const rows = [];
     const keys = shuffle(d.links.split(" "), 3411 + group);
     const values = shuffle(
       keys.map((_, i) => String(d.value(i))),
@@ -78,7 +84,11 @@ function dataset(changed) {
       const j = (i + (changed ? 7 : 0)) % keys.length;
       const link = keys[j],
         value = values[j];
-      first.push(d.first(x, link));
+      rows.push([x, link]);
+      const fact = tableFirst
+        ? d.columns[0] + ": " + x + " | " + d.columns[1] + ": " + link
+        : d.first(x, link);
+      first.push(fact);
       second.push(d.second(keys[i], values[i]));
       if (i < 4)
         queries.push({
@@ -86,12 +96,26 @@ function dataset(changed) {
           question: d.question(x),
           link,
           value,
-          first: d.first(x, link),
+          first: fact,
           second: d.second(link, value),
         });
     }
+    tables.push(shuffle(rows, 413 + group));
   }
   const docs = [shuffle(first, 413), shuffle(second, 922)];
+  if (tableFirst)
+    docs[0] = tables.flatMap((rows, g) =>
+      rows.map(
+        ([key, value]) =>
+          domains[g].columns[0] +
+          ": " +
+          key +
+          " | " +
+          domains[g].columns[1] +
+          ": " +
+          value,
+      ),
+    );
   const chunks = docs.flat();
   assert.equal(new Set(chunks).size, 120);
   for (const q of queries) {
@@ -103,7 +127,7 @@ function dataset(changed) {
     );
     assert.ok(!q.first.includes(q.value));
   }
-  return { queries, docs };
+  return { queries, docs, ...(tableFirst ? { tables } : {}) };
 }
 const browser = await chromium.launch({ channel: "chrome" });
 const page = await browser.newPage({
@@ -124,13 +148,25 @@ async function load(index) {
   const docs = data[index].docs;
   await button("Knowledge base").click();
   await page.getByLabel("Replace collection on import").check();
-  await page.locator("input[type=file]").setInputFiles(
-    docs.map((lines, i) => ({
-      name: i ? "Directory.txt" : "Assignments.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from(lines.join("\n\n")),
-    })),
-  );
+  const files = docs.map((lines, i) => ({
+    name: i ? "Directory.txt" : "Assignments.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(lines.join("\n\n")),
+  }));
+  if (tableFirst) {
+    files.splice(
+      0,
+      1,
+      ...data[index].tables.map((rows, i) => ({
+        name: domains[i].name + ".csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          [domains[i].columns, ...rows].map((r) => r.join(",")).join("\n"),
+        ),
+      })),
+    );
+  }
+  await page.locator("input[type=file]").setInputFiles(files);
   const passages = page.locator(".library .scroll .list-item p");
   await page
     .locator(".library .scroll .list-item")
@@ -139,13 +175,15 @@ async function load(index) {
   assert.deepEqual(await passages.allTextContents(), docs.flat());
   await button("Compare RAG").click();
   await page.getByLabel("Agent search limit").selectOption("2");
+  if (tableFirst) await page.getByLabel("Include table lookup").check();
   await page.getByLabel("Local model").selectOption("qwen2.5:7b");
 }
 async function run(index, id, k, question) {
   const name = index + "-" + id + "-" + k;
   await page.getByLabel("Comparison question").fill(question);
-  await page.getByLabel("Hits per search").selectOption(String(k));
-  await button("Run both").click();
+  if (!tableFirst)
+    await page.getByLabel("Hits per search").selectOption(String(k));
+  await button(tableFirst ? "Run all three" : "Run both").click();
   await button("Export trace").waitFor({ timeout: 150000 });
   const download = page.waitForEvent("download");
   await button("Export trace").click();
@@ -159,8 +197,11 @@ async function run(index, id, k, question) {
   assert.equal(s.model, "qwen2.5:7b");
   assert.equal(s.method, "hybrid");
   assert.ok(!s.cache && !s.cross_encoder && !s.split && !s.source);
+  assert.equal(s.tableFirst, tableFirst);
   const summary = [];
-  for (const lane of ["traditional", "agentic"]) {
+  for (const lane of tableFirst
+    ? ["traditional", "lookup", "agentic"]
+    : ["traditional", "agentic"]) {
     const ev = t[lane].events,
       end = ev.at(-1);
     if (end.kind === "error" && typeof id === "number") {
@@ -168,8 +209,9 @@ async function run(index, id, k, question) {
     } else {
       assert.equal(end.kind, "done", end.detail);
     }
-    assert.ok(ev.some((e) => e.info?.includes("all-minilm")));
     const searches = ev.filter((e) => e.kind === "step" && e.tool);
+    if (searches.some((e) => e.tool !== "tables"))
+      assert.ok(ev.some((e) => e.info?.includes("all-minilm")));
     assert.ok(searches.every((e) => e.hits.length <= k && e.cache === "off"));
     summary.push([
       end.searches,
@@ -192,11 +234,19 @@ try {
     await run(
       version,
       "warmup",
-      oneHit ? 1 : 2,
+      tableFirst ? 4 : oneHit ? 1 : 2,
       "Which depot ships the Amber product line?",
     );
     for (const [id, q] of world.queries.entries()) {
-      for (const k of oneHit ? [1] : version ? [2] : id % 2 ? [4, 2] : [2, 4])
+      for (const k of tableFirst
+        ? [4]
+        : oneHit
+          ? [1]
+          : version
+            ? [2]
+            : id % 2
+              ? [4, 2]
+              : [2, 4])
         await run(version, id, k, q.question);
     }
   }

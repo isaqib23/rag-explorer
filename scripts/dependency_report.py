@@ -21,13 +21,28 @@ def score(case, lane, mode):
     error = end["kind"] == "error"
     searches = [e for e in events if e.get("tool") and e["kind"] == "step"]
     assert len(searches) == end["searches"]
-    assert (0 if error else 1) <= len(searches) <= (2 if mode == "agentic" else 1)
+    assert (
+        (0 if error or mode == "lookup" else 1)
+        <= len(searches)
+        <= (2 if mode == "agentic" else 1)
+    )
     first, second = case["ids"]
     key = case["link"]
     assert not contains(case["question"], key)
-    initial = searches[0] if searches else {"detail": "", "hits": []}
-    follow = searches[1] if len(searches) > 1 else None
-    hits = {i for s in searches for i in s["hits"]}
+    steps = searches
+    if mode == "lookup":
+        lookup = [
+            e
+            for e in events
+            if e["kind"] == "step" and e["title"] == "Exact table lookup"
+        ]
+        assert len(lookup) == 1
+        # The key comes from the question. The linked value is an output of
+        # the lookup, never an input to it. Count the row separately from search.
+        steps = [dict(lookup[0], detail=case["question"]), *searches]
+    initial = steps[0] if steps else {"detail": "", "hits": []}
+    follow = steps[1] if len(steps) > 1 else None
+    hits = {i for s in steps for i in s["hits"]}
     both = first in hits and second in hits
     used = bool(
         follow

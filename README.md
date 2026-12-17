@@ -63,6 +63,10 @@ The table below compares a **maximum of four passages in total** per pipeline, a
 
 Wider retrieval had a surprising result. At four hits per search, the revised agent retrieved both records for **11/12** questions but answered only **4/12** completely. These are single runs on a small fixture. [Read the methods, failures, raw scores and reproduction commands](benchmarks/README.md).
 
+### What if the first fact is already in a table?
+
+When a question contains a unique key, try **Include table lookup** in Compare RAG. It reads a CSV row, then searches the other documents for the linked value. With clean, exact keys this answered all 12 synthetic questions, including after the assignments changed. [See the three-way comparison and where the agent got stuck](benchmarks/README.md#table-first-search).
+
 ## Explore the workspace
 
 | Start here | What you can inspect |

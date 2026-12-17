@@ -82,6 +82,24 @@ The agent can use vector, keyword, hybrid and graph search. When available, it c
 
 Each timeline shows operations as they start and finish. Time includes model loading and queueing on the shared Ollama server. Token totals cover the local chat calls, including planning and verification. **Stop both** cancels the streams and prevents further steps. A call already running in Ollama may finish. **Export trace** downloads a JSON file with the question, settings, decisions, chunk IDs and answers. Treat exports as private when using sensitive data.
 
+### Compare a table lookup with both pipelines
+
+Use a separate workspace with a two-column CSV and a text document. For example, upload a file called `routes.csv` containing the following rows.
+
+```csv
+Product,Depot
+Summit,Milan
+Marigold,Bristol
+```
+
+Upload `times.txt` with “Delivery from the Milan depot takes 11 days.” and “Delivery from the Bristol depot takes 4 days.” in separate paragraphs. Choose **All documents** in Compare RAG and enable **Include table lookup**. Ask “Which depot ships Summit and how many days does delivery take?” and select **Run all three**.
+
+The lookup matches a unique first-column key in the question, ignoring case. It searches non-CSV sources for the second-column value and column label, such as “Milan Depot”. It keeps only hits mentioning that value. Open the row and passage numbers to inspect the link.
+
+Use **Sections** chunking and keep each row intact. All CSV files in this workspace should have two populated columns with headers. Use letters, digits, underscores, spaces or hyphens for keys. Avoid sensitive identifiers, embedded field separators and long values. Missing keys, duplicate keys, several matching keys or no linked evidence can produce an inconclusive result.
+
+This mode caps each pipeline at four results and runs them sequentially in rotating order. Splitting is unavailable during this comparison. Turning table lookup off restores your previous limits. [See the benchmark](../benchmarks/README.md#table-first-search).
+
 ### Measure repeated searches
 
 **Cache retrieval** is off by default. Turn it on and repeat a question. A hit reuses ranked chunk IDs and their scores, skipping query embedding and ranking. Planning, answer generation and checks still run. Each workspace index keeps at most 128 results in memory, separated by pipeline, exact query, tool, source scope and hit count. Rebuilding or evicting the index drops its cache. Switching caching off bypasses reads and writes while retaining earlier entries.

@@ -1,0 +1,491 @@
+{
+  "settings": {
+    "question": "Which depot ships the Summit product line, and how many days does delivery take from that depot?",
+    "source": "",
+    "model": "qwen2.5:7b",
+    "k": 4,
+    "rounds": 2,
+    "step_seconds": 60,
+    "cache": false,
+    "cross_encoder": false,
+    "split": false,
+    "tableFirst": true,
+    "method": "hybrid"
+  },
+  "traditional": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Which depot ships the Summit product line, and how many days does delivery take from that depot?",
+        "ms": 0,
+        "elapsed": 0.1,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Which depot ships the Summit product line, and how many days does delivery take from that depot?",
+        "ms": 8.9,
+        "elapsed": 9,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Which depot ships the Summit product line, and how many days does delivery take from that depot?",
+        "ms": 0,
+        "elapsed": 9.4,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Which depot ships the Summit product line, and how many days does delivery take from that depot?",
+        "ms": 0.6,
+        "elapsed": 10,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.887,
+        "cache": "off",
+        "lookup_ms": 9.887,
+        "info": "4 matches · 4 new",
+        "reranking": null,
+        "hits": [
+          14,
+          80,
+          64,
+          15
+        ],
+        "tool": "hybrid"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 10.3,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.887
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 953.2,
+        "elapsed": 963.5,
+        "searches": 1,
+        "usage": {
+          "input": 369,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.887,
+        "hits": [
+          14,
+          80
+        ],
+        "info": ""
+      },
+      {
+        "kind": "done",
+        "title": "Write answer",
+        "detail": "Single search complete",
+        "ms": 953.6,
+        "elapsed": 963.9,
+        "searches": 1,
+        "usage": {
+          "input": 369,
+          "output": 46
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 9.887,
+        "points": [
+          {
+            "text": "The Summit product line ships from the Milan depot.",
+            "id": 14
+          },
+          {
+            "text": "Delivery from the Milan depot takes 14 days.",
+            "id": 80
+          }
+        ]
+      }
+    ]
+  },
+  "agentic": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Plan",
+        "detail": "Identify the facts to look up and choose a tool.",
+        "ms": 0,
+        "elapsed": 0.1,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Plan",
+        "detail": "Find the depot that ships the Summit product line\nDetermine the delivery time from that depot",
+        "ms": 992.2,
+        "elapsed": 992.3,
+        "searches": 0,
+        "usage": {
+          "input": 232,
+          "output": 50
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0,
+        "info": "First tool · SQL table search"
+      },
+      {
+        "kind": "start",
+        "title": "SQL table search",
+        "detail": "Summit product line depot delivery days",
+        "ms": 0,
+        "elapsed": 992.7,
+        "searches": 0,
+        "usage": {
+          "input": 232,
+          "output": 50
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "SQL table search",
+        "detail": "Summit product line depot delivery days",
+        "ms": 2.3,
+        "elapsed": 995,
+        "searches": 1,
+        "usage": {
+          "input": 232,
+          "output": 50
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335,
+        "cache": "off",
+        "lookup_ms": 2.335,
+        "info": "2 matches · 2 new",
+        "reranking": null,
+        "hits": [
+          14,
+          0
+        ],
+        "tool": "tables"
+      },
+      {
+        "kind": "start",
+        "title": "Check evidence",
+        "detail": "Review all goals after search 1.",
+        "ms": 0,
+        "elapsed": 995.3,
+        "searches": 1,
+        "usage": {
+          "input": 232,
+          "output": 50
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335
+      },
+      {
+        "kind": "step",
+        "title": "Check evidence",
+        "detail": "The model found evidence for every goal.",
+        "ms": 663.1,
+        "elapsed": 1658.5,
+        "searches": 1,
+        "usage": {
+          "input": 605,
+          "output": 76
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335,
+        "info": "Ready to answer"
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 1658.9,
+        "searches": 1,
+        "usage": {
+          "input": 605,
+          "output": 76
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "1 cited point",
+        "ms": 888.8,
+        "elapsed": 2547.7,
+        "searches": 1,
+        "usage": {
+          "input": 964,
+          "output": 121
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335,
+        "hits": [
+          14
+        ],
+        "info": ""
+      },
+      {
+        "kind": "start",
+        "title": "Replan",
+        "detail": "The draft lacked supporting evidence. Choose a different search.",
+        "ms": 0,
+        "elapsed": 2548,
+        "searches": 1,
+        "usage": {
+          "input": 964,
+          "output": 121
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335
+      },
+      {
+        "kind": "step",
+        "title": "Replan",
+        "detail": "Summit product line depot delivery days",
+        "ms": 606.7,
+        "elapsed": 3154.7,
+        "searches": 1,
+        "usage": {
+          "input": 1269,
+          "output": 146
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335,
+        "info": "Next tool · SQL table search"
+      },
+      {
+        "kind": "done",
+        "title": "Replan",
+        "detail": "Stopped before repeating a search. The draft failed verification.",
+        "ms": 607.1,
+        "elapsed": 3155.1,
+        "searches": 1,
+        "usage": {
+          "input": 1269,
+          "output": 146
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 2.335,
+        "points": []
+      }
+    ]
+  },
+  "decomposed": {
+    "events": []
+  },
+  "lookup": {
+    "events": [
+      {
+        "kind": "start",
+        "title": "Exact table lookup",
+        "detail": "Match a unique first-column key in the question.",
+        "ms": 0,
+        "elapsed": 0.1,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0
+      },
+      {
+        "kind": "step",
+        "title": "Exact table lookup",
+        "detail": "Summit → Depot: Milan",
+        "ms": 0.6,
+        "elapsed": 0.7,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0.116,
+        "hits": [
+          14
+        ],
+        "lookup_ms": 0.116,
+        "info": "Exact CSV match · no model call"
+      },
+      {
+        "kind": "start",
+        "title": "Embed query",
+        "detail": "Milan Depot",
+        "ms": 0,
+        "elapsed": 1,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0.116
+      },
+      {
+        "kind": "step",
+        "title": "Embed query",
+        "detail": "Milan Depot",
+        "ms": 6.2,
+        "elapsed": 7.2,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0.116,
+        "info": "all-minilm · 384 dimensions"
+      },
+      {
+        "kind": "start",
+        "title": "Hybrid search",
+        "detail": "Milan Depot",
+        "ms": 0,
+        "elapsed": 7.6,
+        "searches": 0,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 0.116
+      },
+      {
+        "kind": "step",
+        "title": "Hybrid search",
+        "detail": "Milan Depot",
+        "ms": 0.6,
+        "elapsed": 8.1,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 7.198,
+        "cache": "off",
+        "lookup_ms": 7.083,
+        "info": "1 of 3 results mention Milan",
+        "reranking": null,
+        "hits": [
+          84
+        ],
+        "tool": "hybrid",
+        "candidates": [
+          84,
+          114,
+          111
+        ]
+      },
+      {
+        "kind": "start",
+        "title": "Write answer",
+        "detail": "Match each point to a passage.",
+        "ms": 0,
+        "elapsed": 8.4,
+        "searches": 1,
+        "usage": {
+          "input": 0,
+          "output": 0
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 7.198
+      },
+      {
+        "kind": "step",
+        "title": "Write answer",
+        "detail": "2 cited points",
+        "ms": 1012.5,
+        "elapsed": 1020.9,
+        "searches": 1,
+        "usage": {
+          "input": 319,
+          "output": 54
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 7.198,
+        "hits": [
+          14,
+          84
+        ],
+        "info": ""
+      },
+      {
+        "kind": "done",
+        "title": "Write answer",
+        "detail": "Cited the CSV row and a linked passage",
+        "ms": 1012.9,
+        "elapsed": 1021.3,
+        "searches": 1,
+        "usage": {
+          "input": 319,
+          "output": 54
+        },
+        "cache_hits": 0,
+        "retrieval_ms": 7.198,
+        "points": [
+          {
+            "text": "The Summit product line is shipped from the Milan depot.",
+            "id": 14
+          },
+          {
+            "text": "Delivery from the Milan depot takes 11 days.",
+            "id": 84
+          }
+        ]
+      }
+    ]
+  },
+  "order": [
+    "agentic",
+    "traditional",
+    "lookup"
+  ]
+}

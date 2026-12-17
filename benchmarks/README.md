@@ -2,6 +2,41 @@
 
 [Back to RAG Explorer](../README.md) · [Run the linked questions](../docs/guide.md#when-the-first-search-supplies-the-next-query) · [Run the scale study](../docs/guide.md#compare-the-same-questions-at-two-corpus-sizes)
 
+## Table-first search
+
+Can a simple table lookup replace the first search? We used the same 12 synthetic questions and 60 directory paragraphs as the linked lookup study below. The 60 assignments were now rows in three two-column CSV files. Each question contained a unique product, service or workshop name. The table supplied only a depot, team or room. Delivery times, phone extensions and seat counts were in the text directory.
+
+We changed all 12 assignments and repeated the questions without changing the directory. Each pipeline saw the same 120 records per collection. The totals cover **12 questions tested twice**, with one run per assignment and pipeline.
+
+| Pipeline | Both records retrieved | Complete cited answers | Withheld | Median time | Mean chat tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Traditional, one hybrid search × 4 | 1/24 | 1/24 | 1 | 0.947 s | 416 |
+| Exact CSV lookup + one hybrid search × 3 | 24/24 | 24/24 | 0 | 0.978 s | 370 |
+| Agent, up to two searches × 2 | 0/24 | 0/24 | 24 | 3.046 s | 1,199 |
+
+![Chrome comparison of traditional RAG, an exact CSV lookup followed by hybrid retrieval, and the agent on a shipping question](../docs/table-first.png)
+
+**Example.** The [original Summit trace](traces/summit.json) shows the lookup finding Milan, then 11 days. In the [reassigned trace](traces/summit-changed.json), the same question yielded Dublin and 13 days. Traditional retrieval returned a 14-day passage for another depot both times. The agent declined both answers.
+
+**Why the agent struggled.** In 13 runs it stopped before repeating a search. In the other 11 its second search targeted the tables, where the numerical answer was absent. Eight of those runs used the table search twice and three switched from hybrid to tables. The agent could use full-text table search. Only the table-first pipeline had an explicit rule to join a unique CSV key to a value and then search non-CSV sources.
+
+**What this measures.** The lookup pipeline matched the key without a model call. It searched with the linked value and its column heading, discarded candidates missing that value and required citations to both sources. The median exact lookup took 0.044 ms, excluding index construction. The end-to-end median includes embedding, retrieval and answer generation. The original 12 yielded 12, 1 and 0 complete answers for table-first, traditional and agentic respectively. After reassignment those counts were 12, 0 and 0.
+
+This design favors clean, uniquely keyed data and a known relationship between sources. It tests the lookup and routing rule together. It does not establish a general advantage on unstructured questions. The older prose study used different input formatting and ran pipelines concurrently. Its timings are not directly comparable. In three separate Chrome checks outside the scored set, the lookup withheld answers for a duplicate key, a near match and a missing directory entry.
+
+### Reproduce the three-way run
+
+Use the current main branch with [development dependencies](../docs/guide.md#development), Chrome, and the [isolated benchmark server on port 18793](../docs/guide.md#when-the-first-search-supplies-the-next-query). In the second terminal run these commands instead of the two-lane experiment.
+
+```sh
+node scripts/dependency.mjs --table-first
+uv run python -m scripts.table_report
+```
+
+We used all-minilm and Qwen 2.5 7B locally. The Chrome runner verifies all imported passages, excludes a warmup per collection and exports traces. The three pipelines run sequentially in rotating order, each starting first four times per collection. Cache, question splitting and cross-encoder reranking were off. The scorer checks the four-result budget before the linked-value filter, counts both named facts with the correct citations and records abstentions and errors. We reviewed the returned lookup answers against the source facts.
+
+Compare `.local/table-first/summary.csv` and `comparison.csv` with the published [summary](results/table-first.csv) and [72 per-pipeline results](results/table-first-cases.csv). The two trace examples omit workspace revision IDs. [Try a small example in the app](../docs/guide.md#compare-a-table-lookup-with-both-pipelines).
+
 ## Can the agent use a clue from its first search?
 
 One file maps each product to a depot. A second file gives delivery times by depot. The question asks for both facts without naming the depot. The same design covers team phone extensions and workshop seating. Each file contains 60 shuffled records. We asked 12 fixed questions, four per domain, through the **Compare RAG** screen in Chrome.
