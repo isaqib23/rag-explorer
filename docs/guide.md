@@ -68,6 +68,8 @@ Open [RAG Explorer](http://127.0.0.1:8792/#explorer) and choose **Playground**.
 
 The [linked lookup study](../benchmarks/README.md) shows why retrieval and answer verification have separate scores. Multi-point agent answers use an exact match for unchanged whole passages and model checks for other claims. The agent checks whether the statements together answer the question. An invalid JSON evidence review gets one short retry per run using the same passages. Rejected claims, missing links and exhausted budgets can still produce no answer.
 
+If the claims have support but the answer is incomplete, the agent can try one revision per run. For two to four clearly separate questions it drafts one cited point per part from the same passages. For a single short answer it can try the full cited passage. Look for **Redraft part**, **Verify claims** and **Check answer** in the trace. The revision uses no additional searches. Its model calls count toward time and tokens. A missing part, failed citation or invalid review still prevents approval.
+
 Open [Compare RAG](http://127.0.0.1:8792/#compare) with Ollama running. In the starter workspace, select **Try a two-part question with one hit per search** and **Run both**. Watch what happens when the first passage answers only one part. Then increase **Hits per search** to three and run again. Sometimes a single search finds everything the agent needs.
 
 Both sides start together with the same question, local model, workspace revision, document selection and number of hits per search. This view has its own controls and leaves Playground settings unchanged.

@@ -86,7 +86,7 @@ def test_replan_on_unverified_claim(index, monkeypatch):
         dict(complete=True),
         draft,
         dict(supported=[True]),
-        dict(complete=True),
+        dict(covered=[True]),
         mode="agentic",
         rounds=2,
     )
@@ -180,7 +180,7 @@ def test_repeated_plan_rechecks_the_question_without_searching_again(
     index, monkeypatch, complete
 ):
     again = dict(complete=False, query="Tokyo", tool="bm25")
-    answer = [draft, dict(supported=[True]), dict(complete=True)] if complete else []
+    answer = [draft, dict(supported=[True]), dict(covered=[True])] if complete else []
     events = run(
         index,
         monkeypatch,
@@ -399,3 +399,175 @@ def test_repaired_review_cannot_bypass_verification(index, monkeypatch):
     events = list(Run(index, req).run())
     assert events[-1]["searches"] == 1 and not events[-1]["points"]
     assert any(e["title"] == "Verify claims" for e in events)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "complete",
+        "missing",
+        "unsupported",
+        "incomplete",
+        "invalid",
+        "short",
+        "nonboolean",
+        "duplicate",
+    ],
+)
+def test_repair_only_incomplete_drafts_with_existing_evidence(monkeypatch, outcome):
+    texts = ["Orchid ships to Tokyo.", "Maple ships to Paris."]
+    idx = Index(
+        [read_document("routes.md", "\n\n".join(texts).encode())],
+        Config(model="local-tfidf"),
+    )
+    question = "Where does Orchid ship, and where does Maple ship?"
+    req = Comparison(question=question, mode="agentic", rounds=1, k=2)
+    calls = []
+
+    def model(system, data, structured, usage, name):
+        calls.append(data)
+        usage.update(input=10, output=3)
+        fields = structured["properties"]
+        if "goals" in fields:
+            # Even a planner that collapsed the goals must trigger a coverage check.
+            return dict(goals=["Destinations"], tool="bm25", query="ships")
+        if "tool" in fields:
+            return dict(complete=True)
+        if "supported" in fields:
+            return dict(
+                supported=[len(data) == 1 or outcome != "unsupported"] * len(data)
+            )
+        if "statements" in data:
+            assert data["question"] == question
+            assert len(data["statements"]) == 1
+            return dict(complete="false" if outcome == "invalid" else False)
+        if "covered" in fields:
+            assert data == [
+                {
+                    "question": "Where does Orchid ship",
+                    "answer": "Orchid goes to Tokyo.",
+                },
+                {"question": "where does Maple ship", "answer": "Maple goes to Paris."},
+            ]
+            return dict(
+                covered={"short": [True], "nonboolean": [True, "yes"]}.get(
+                    outcome, [True, outcome == "complete"]
+                )
+            )
+        if data["question"] == question:
+            return draft
+        assert data["passages"] == calls[2]["passages"]
+        assert fields["points"]["maxItems"] == 1
+        if "Orchid" in data["question"]:
+            return dict(points=[dict(text="Orchid goes to Tokyo.", source=1)])
+        assert "Maple" in data["question"]
+        if outcome == "duplicate":
+            return dict(points=[dict(text="Orchid goes to Tokyo.", source=1)])
+        if outcome == "missing":
+            return dict(points=[])
+        return dict(points=[dict(text="Maple goes to Paris.", source=2)])
+
+    monkeypatch.setattr("backend.agent.chat", model)
+    events = list(Run(idx, req).run())
+    end = events[-1]
+    assert end["searches"] == 1
+    assert end["usage"] == {"input": 10 * len(calls), "output": 3 * len(calls)}
+    titles = [e["title"] for e in events if e["kind"] == "step"]
+    assert titles.count("Redraft part") == (0 if outcome == "invalid" else 2)
+    assert titles.count("Check answer") == (
+        2 if outcome in ("complete", "incomplete", "short", "nonboolean") else 1
+    )
+    assert [p["id"] for p in end["points"]] == ([0, 1] if outcome == "complete" else [])
+
+
+def test_linked_questions_are_not_redrafted_independently():
+    from backend.decomposition import independent_parts
+
+    assert not independent_parts("Which team owns Maple, and what is its extension?")
+
+
+@pytest.mark.parametrize("covered", [[False], [], ["true"], [True, True], None])
+def test_bad_single_question_coverage_is_not_approval(index, monkeypatch, covered):
+    events = run(
+        index,
+        monkeypatch,
+        plan,
+        dict(complete=True),
+        draft,
+        dict(supported=[True]),
+        dict(covered=covered),
+        mode="agentic",
+        rounds=1,
+    )
+    assert events[-1]["points"] == []
+    assert events[-1]["title"] == "Check answer"
+
+
+def test_at_most_one_redraft_even_when_another_search_fails_coverage(monkeypatch):
+    idx = Index(
+        [
+            read_document(
+                "routes.md", b"Orchid ships to Tokyo.\n\nMaple ships to Paris."
+            )
+        ],
+        Config(model="local-tfidf"),
+    )
+    req = Comparison(
+        question="Where does Orchid ship, and where does Maple ship?",
+        mode="agentic",
+        rounds=2,
+        k=2,
+    )
+    answers = iter(
+        [
+            dict(goals=["Orchid", "Maple"], tool="bm25", query="ships"),
+            dict(complete=True),
+            draft,
+            dict(supported=[True]),
+            dict(complete=False),
+            draft,
+            dict(points=[]),
+            dict(tool="bm25", query="Maple"),
+            dict(complete=True),
+            draft,
+            dict(supported=[True]),
+            dict(complete=False),
+        ]
+    )
+    monkeypatch.setattr("backend.agent.chat", lambda *args, **kwargs: next(answers))
+    events = list(Run(idx, req).run())
+    assert events[-1]["searches"] == 2 and not events[-1]["points"]
+    assert (
+        sum(e["kind"] == "step" and e["title"] == "Redraft part" for e in events) == 2
+    )
+    assert next(answers, None) is None
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_incomplete_short_answer_must_reverify_full_citation(
+    index, monkeypatch, approved
+):
+    responses = iter(
+        [
+            plan,
+            dict(complete=True),
+            dict(points=[dict(text="Orchid ships.", source=1)]),
+            dict(supported=[True]),
+            dict(covered=[False]),
+            dict(supported=[True]),
+            dict(covered=[approved]),
+        ]
+    )
+    checks = []
+
+    def model(system, data, structured, **kwargs):
+        if "covered" in structured["properties"]:
+            checks.append(data[0]["answer"])
+        return next(responses)
+
+    monkeypatch.setattr("backend.agent.chat", model)
+    req = Comparison(question="Where does Orchid ship?", mode="agentic", k=1, rounds=1)
+    events = list(Run(index, req).run())
+    assert checks == ["Orchid ships.", "Orchid ships to Tokyo."]
+    assert events[-1]["searches"] == 1
+    assert bool(events[-1]["points"]) is approved
